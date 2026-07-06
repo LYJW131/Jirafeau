@@ -34,7 +34,11 @@ function template_js_preview_link()
         }
 
         // Test if content can be previewed
-        type = document.getElementById('file_select').files[0].type;
+        if (typeof type === 'undefined' || type === null)
+            type = '';
+        var file_select = document.getElementById('file_select');
+        if (type.length == 0 && file_select && file_select.files && file_select.files.length > 0)
+            type = file_select.files[0].type;
         if ((type.startsWith('image/')
                 || type.startsWith('audio')
                 || type.startsWith('text/plain')
@@ -242,21 +246,6 @@ function convertAllDatetimeFields() {
 // evil copy and paste from show_link - TODO refactor show link 
 function show_link_from_php (file_name,file_type, reference, delete_code, crypt_key, date)
 {
-    <?php template_js_download_page(); ?>
-    
-
-    var filename = file_name;
-    <?php template_js_email_link(); ?>
-    <?php template_js_delete_link(); ?>
-    <?php template_js_date_function(); ?>
-    var type = file_type;
-    <?php template_js_direct_download();?>
-}
-
-
-
-function show_link (reference, delete_code, crypt_key, date)
-{
     // Upload finished
     document.getElementById('uploading').style.display = 'none';
     document.getElementById('upload').style.display = 'none';
@@ -264,22 +253,14 @@ function show_link (reference, delete_code, crypt_key, date)
     document.title = "100% - <?php echo empty($cfg['title']) ? 'Jirafeau' : $cfg['title']; ?>";
 
     <?php template_js_download_page(); ?>
-    // Email link
-    var filename = document.getElementById('file_select').files[0].name;
 
+    var filename = file_name;
+    var type = file_type;
     <?php template_js_email_link(); ?>
-    
     <?php template_js_delete_link(); ?>
     <?php template_js_date_function(); ?>
-
-
-    // Preview link (if allowed)
-   
-    var type = document.getElementById('file_select').files[0].type;
     <?php template_js_preview_link(); ?>
-
     <?php template_js_direct_download();?>
-
 
     // Hide preview and direct download link if password is set
     if (document.getElementById('input_key').value.length > 0)
@@ -288,6 +269,14 @@ function show_link (reference, delete_code, crypt_key, date)
             document.getElementById('upload_finished_preview').style.display = 'none';
         document.getElementById('upload_direct_download').style.display = 'none';
     }
+}
+
+
+
+function show_link (reference, delete_code, crypt_key, date)
+{
+    var file = document.getElementById('file_select').files[0];
+    show_link_from_php(file.name, file.type, reference, delete_code, crypt_key, date);
 }
 
 function show_upload_progression (percentage, speed, time_left)
@@ -331,6 +320,91 @@ function upload_progress (e)
     show_upload_progression (p_str, speed_str, time_str);
 }
 
+function upload_has_selected_file()
+{
+    var file_input = document.getElementById('file_select');
+    return file_input && file_input.files && file_input.files.length > 0;
+}
+
+function upload_has_remote_url()
+{
+    var url_input = document.getElementById('url_select');
+    return url_input && url_input.value.trim().length > 0;
+}
+
+function upload_current_mode()
+{
+    var upload = document.getElementById('upload');
+    return upload && upload.getAttribute('data-upload-mode') === 'url' ? 'url' : 'file';
+}
+
+function update_upload_options_visibility()
+{
+    var mode = upload_current_mode();
+    var is_ready = mode === 'url' ? upload_has_remote_url() : upload_has_selected_file();
+    var upload = document.getElementById('upload');
+
+    if (is_ready)
+    {
+        upload.classList.add('upload-ready');
+        if (mode === 'file')
+            upload.classList.add('file-selected');
+        else
+            upload.classList.remove('file-selected');
+        document.getElementById('options').style.display = 'block';
+        document.getElementById('send').style.display = 'block';
+        document.getElementById('error_pop').style.display = 'none';
+        document.getElementById('send').focus();
+    }
+    else
+    {
+        upload.classList.remove('upload-ready');
+        upload.classList.remove('file-selected');
+        document.getElementById('options').style.display = 'none';
+        document.getElementById('send').style.display = 'none';
+    }
+}
+
+function select_upload_mode(mode)
+{
+    if (mode !== 'url')
+        mode = 'file';
+
+    var upload = document.getElementById('upload');
+    upload.setAttribute('data-upload-mode', mode);
+    upload.classList.toggle('upload-mode-file', mode === 'file');
+    upload.classList.toggle('upload-mode-url', mode === 'url');
+
+    document.getElementById('upload_tab_file').classList.toggle('active', mode === 'file');
+    document.getElementById('upload_tab_file').setAttribute('aria-selected', mode === 'file' ? 'true' : 'false');
+    document.getElementById('upload_tab_url').classList.toggle('active', mode === 'url');
+    document.getElementById('upload_tab_url').setAttribute('aria-selected', mode === 'url' ? 'true' : 'false');
+
+    document.getElementById('upload_panel_file').classList.toggle('active', mode === 'file');
+    document.getElementById('upload_panel_url').classList.toggle('active', mode === 'url');
+
+    var legend = document.getElementById('upload_legend');
+    if (legend)
+        legend.innerHTML = mode === 'url' ? legend.getAttribute('data-url-label') : legend.getAttribute('data-file-label');
+
+    if (mode === 'file')
+        document.getElementById('url_select').value = '';
+    else
+        document.getElementById('file_select').value = '';
+
+    update_upload_options_visibility();
+}
+
+function show_upload_options()
+{
+    update_upload_options_visibility();
+}
+
+function hide_upload_options_if_empty()
+{
+    update_upload_options_visibility();
+}
+
 function control_selected_file_size(max_size, error_str)
 {
     f_size = document.getElementById('file_select').files[0].size;
@@ -341,14 +415,13 @@ function control_selected_file_size(max_size, error_str)
     }
     else
     {
-        // add class to restyle upload form in next step
-        document.getElementById('upload').setAttribute('class', 'file-selected');
-        // display options
-        document.getElementById('options').style.display = 'block';
-        document.getElementById('send').style.display = 'block';
-        document.getElementById('error_pop').style.display = 'none';
-        document.getElementById('send').focus();
+        show_upload_options();
     }
+}
+
+function control_remote_url_field()
+{
+    update_upload_options_visibility();
 }
 
 function XHRErrorHandler(e)
@@ -468,6 +541,64 @@ function classic_upload (file, time, password, one_time)
 
     var form = new FormData();
     form.append ("file", file);
+    if (time)
+        form.append ("time", time);
+    if (password)
+        form.append ("key", password);
+    if (one_time)
+        form.append ("one_time_download", '1');
+    req.send (form);
+}
+
+function remote_url_import (url, time, password, one_time)
+{
+    // The browser cannot observe server-side download progress, so show an indeterminate transfer.
+    upload_time_estimation_init(0);
+    show_upload_progression('', '', '');
+
+    var req = new XMLHttpRequest ();
+    req.addEventListener ("error", XHRErrorHandler, false);
+    req.addEventListener ("abort", XHRErrorHandler, false);
+    req.onload = function ()
+    {
+        if (req.status === 200)
+        {
+            var res = req.responseText;
+
+            // if response starts with "Error" then show a failure
+            if (/^Error/.test(res))
+            {
+                pop_failure (res);
+                return;
+            }
+
+            res = res.split ("\n");
+            var expiryDate = '';
+            if (time != 'none')
+            {
+                // convert time (local time + selected expiry date)
+                var localDatetime = new Date();
+                if(!add_time_string_to_date(localDatetime, time))
+                {
+                    pop_failure ('Error: Date can not be parsed');
+                    return;
+                }
+                expiryDate = localDatetime;
+            }
+
+            var file_name = res.length > 3 ? decodeURIComponent(res[3]) : 'remote-file';
+            var file_type = res.length > 4 ? decodeURIComponent(res[4]) : '';
+            show_link_from_php (file_name, file_type, res[0], res[1], res[2], expiryDate);
+        }
+        else
+        {
+            pop_failure ("<?php echo t("ERR_OCC"); ?>");
+        }
+    }
+    req.open ("POST", 'script.php?import_url' , true);
+
+    var form = new FormData();
+    form.append ("url", url);
     if (time)
         form.append ("time", time);
     if (password)
@@ -675,15 +806,51 @@ function async_upload_end (code)
     req.send (form);
 }
 
+function start_upload (max_chunk_size)
+{
+    document.getElementById('upload').style.display = 'none';
+    document.getElementById('uploading').style.display = '';
+    upload (max_chunk_size);
+}
+
 function upload (max_chunk_size)
 {
     var one_time_checkbox = document.getElementById('one_time_download');
     var one_time = one_time_checkbox !== null ? one_time_checkbox.checked : false;
+    var mode = upload_current_mode();
+    var file_input = document.getElementById('file_select');
+    var url_input = document.getElementById('url_select');
+    var has_file = upload_has_selected_file();
+    var remote_url = url_input ? url_input.value.trim() : '';
+    var has_remote_url = upload_has_remote_url();
+
+    if (mode === 'url')
+    {
+        if (!has_remote_url)
+        {
+            pop_failure ('Paste a remote URL.');
+            return;
+        }
+        remote_url_import (
+            remote_url,
+            document.getElementById('select_time').value,
+            document.getElementById('input_key').value,
+            one_time
+            );
+        return;
+    }
+
+    if (!has_file)
+    {
+        pop_failure ('Choose a local file.');
+        return;
+    }
+
     if (check_html5_file_api ())
     {
         async_upload_start (
             max_chunk_size,
-            document.getElementById('file_select').files[0],
+            file_input.files[0],
             document.getElementById('select_time').value,
             document.getElementById('input_key').value,
             one_time
@@ -692,7 +859,7 @@ function upload (max_chunk_size)
     else
     {
         classic_upload (
-            document.getElementById('file_select').files[0],
+            file_input.files[0],
             document.getElementById('select_time').value,
             document.getElementById('input_key').value,
             one_time

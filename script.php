@@ -143,6 +143,87 @@ if (isset($_FILES['file']) && is_writable(VAR_FILES)
     /* Print decrypt key. */
     echo NL;
     echo urlencode($res['crypt_key']);
+} elseif (isset($_GET['import_url']) && is_writable(VAR_FILES)
+    && is_writable(VAR_LINKS) && is_writable(VAR_ASYNC)) {
+    if (!jirafeau_user_session_logged()) {
+        if (isset($_POST['upload_password']) &&
+            !jirafeau_challenge_upload($cfg, get_ip_address($cfg), $_POST['upload_password'])) {
+            echo 'Error 3: Invalid password';
+            exit;
+        } elseif (!isset($_POST['upload_password']) && !jirafeau_challenge_upload($cfg, get_ip_address($cfg), null)) {
+            echo 'Error 2: No password nor allowed IP';
+            exit;
+        }
+    }
+
+    if (empty($_POST['url'])) {
+        echo 'Error 27: The parameter url is required.';
+        exit;
+    }
+
+    $key = '';
+    if (isset($_POST['key'])) {
+        $key = $_POST['key'];
+        if ($cfg['download_password_requirement'] !== 'generated' && $cfg['download_password_policy'] === 'regex') {
+            if (!preg_match($cfg['download_password_policy_regex'], $key)) {
+                echo 'Error 14: The download password is not complying to the security standards.';
+                exit;
+            }
+        }
+    } elseif ($cfg['download_password_requirement'] !== 'optional') {
+        echo 'Error 13: The parameter password is required.';
+        exit;
+    }
+
+    if (!isset($_POST['time']) || !$cfg['availabilities'][$_POST['time']]) {
+        echo 'Error 4: The parameter time is invalid.';
+        exit;
+    } else {
+        $time = jirafeau_datestr_to_int($_POST['time']);
+    }
+
+    // Check if one time download is enabled
+    if (!$cfg['one_time_download'] && isset($_POST['one_time_download'])) {
+        echo 'Error 26: One time download is disabled.';
+        exit;
+    }
+
+    if ($cfg['store_uploader_ip']) {
+        $ip = get_ip_address($cfg);
+    } else {
+        $ip = "";
+    }
+
+    $res = jirafeau_import_url(
+        $_POST['url'],
+        isset($_POST['one_time_download']),
+        $key,
+        $time,
+        $ip,
+        $cfg['enable_crypt'],
+        $cfg['link_name_length'],
+        $cfg['file_hash'],
+        $cfg['maximal_upload_size']
+    );
+
+    if (empty($res) || $res['error']['has_error']) {
+        echo 'Error 28: ' . $res['error']['why'];
+        exit;
+    }
+
+    /* Print direct link. */
+    echo $res['link'];
+    /* Print delete link. */
+    echo NL;
+    echo $res['delete_link'];
+    /* Print decrypt key. */
+    echo NL;
+    echo urlencode($res['crypt_key']);
+    /* Print downloaded file metadata for the browser. */
+    echo NL;
+    echo rawurlencode($res['file_name']);
+    echo NL;
+    echo rawurlencode($res['mime_type']);
 } elseif (isset($_GET['h'])) {
     $link_name = $_GET['h'];
     $key = '';

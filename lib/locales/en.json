@@ -16,6 +16,8 @@
     "PLURAL_ENDING": "s",
     "JI_WEB_RE":  "Jirafeau, your web file repository",
     "SEL_FILE": "Select a file",
+    "UPLOAD_LOCAL_FILE": "Upload local file",
+    "DOWNLOAD_REMOTE_URL": "Download remote link",
     "SEND": "Send",
     "UP": "Uploading …",
     "ONE_TIME_DL": "One-time download",

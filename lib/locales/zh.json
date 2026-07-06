@@ -85,6 +85,8 @@
     "SEARH_BY_HASH": "按文件散列搜索",
     "SEARCH_NAME": "按名称搜索文件",
     "SEL_FILE": "选择一个文件",
+    "UPLOAD_LOCAL_FILE": "上传本地文件",
+    "DOWNLOAD_REMOTE_URL": "下载远程链接",
     "SEND": "发送",
     "SIZE": "大小",
     "NO_ADMIN": "抱歉，管理界面未启用。",

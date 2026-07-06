@@ -31,6 +31,18 @@ if ($cfg['download_password_requirement'] === 'generated') {
     $download_pass = jirafeau_gen_download_pass($cfg['download_password_gen_len'], $cfg['download_password_gen_chars']);
 }
 
+function jirafeau_t_or_default($string_id, $fallback)
+{
+    $translated = t($string_id);
+    if ($translated === false || $translated === '' || $translated === 'FIX ME') {
+        return $fallback;
+    }
+    return $translated;
+}
+
+$upload_local_label = jirafeau_t_or_default('UPLOAD_LOCAL_FILE', 'Upload local file');
+$upload_remote_label = jirafeau_t_or_default('DOWNLOAD_REMOTE_URL', 'Download remote link');
+
 check_errors($cfg);
 if (has_error()) {
     require(JIRAFEAU_ROOT . 'lib/template/header.php');
@@ -121,13 +133,28 @@ elseif (true === jirafeau_challenge_upload_ip($cfg, get_ip_address($cfg))) {
 <div id="upload">
 <form id="upload-form" onsubmit="
             event.preventDefault();
-            document.getElementById('upload').style.display = 'none';
-            document.getElementById('uploading').style.display = '';
-            upload (<?php echo jirafeau_get_max_upload_chunk_size_bytes($cfg['max_upload_chunk_size_bytes']); ?>);
+            start_upload (<?php echo jirafeau_get_max_upload_chunk_size_bytes($cfg['max_upload_chunk_size_bytes']); ?>);
             "><fieldset>
-    <legend>
-    <?php echo t('SEL_FILE'); ?>
+    <legend id="upload_legend"
+        data-file-label="<?php echo jirafeau_escape($upload_local_label); ?>"
+        data-url-label="<?php echo jirafeau_escape($upload_remote_label); ?>">
+    <?php echo jirafeau_escape($upload_local_label); ?>
     </legend>
+
+    <div class="upload-tabs" role="tablist">
+        <button type="button" id="upload_tab_file" class="active"
+            role="tab" aria-controls="upload_panel_file" aria-selected="true"
+            onclick="select_upload_mode('file')">
+            <?php echo jirafeau_escape($upload_local_label); ?>
+        </button>
+        <button type="button" id="upload_tab_url"
+            role="tab" aria-controls="upload_panel_url" aria-selected="false"
+            onclick="select_upload_mode('url')">
+            <?php echo jirafeau_escape($upload_remote_label); ?>
+        </button>
+    </div>
+
+    <div id="upload_panel_file" class="upload-panel active" role="tabpanel" aria-labelledby="upload_tab_file">
     <p>
         <input type="file" id="file_select" size="30"
     onchange="control_selected_file_size(<?php echo $cfg['maximal_upload_size'] ?>, '<?php
@@ -138,6 +165,16 @@ elseif (true === jirafeau_challenge_upload_ip($cfg, get_ip_address($cfg))) {
             }
 ?>')"/>
     </p>
+    </div>
+
+    <div id="upload_panel_url" class="upload-panel" role="tabpanel" aria-labelledby="upload_tab_url">
+    <p>
+        <label for="url_select"><?php echo jirafeau_escape($upload_remote_label); ?></label><br />
+        <input type="url" id="url_select" size="60"
+        placeholder="https://example.com/file.zip"
+        oninput="control_remote_url_field()"/>
+    </p>
+    </div>
 
     <div id="options">
         <table id="option_table">
@@ -227,6 +264,7 @@ if ($cfg['maximal_upload_size'] >= 1024) {
     document.getElementById('upload_finished').style.display = 'none';
     document.getElementById('options').style.display = 'none';
     document.getElementById('send').style.display = 'none';
+    select_upload_mode('file');
     if (!check_html5_file_api ())
         document.getElementById('max_file_size').innerHTML = '<?php
         $max_size = jirafeau_get_max_upload_size();
