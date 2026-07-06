@@ -118,6 +118,7 @@ input[type="submit"] {
 
 select,
 input[type="text"],
+input[type="url"],
 input[type="password"] {
   border: 1;
   padding: 5px 5px;
@@ -152,6 +153,45 @@ input[type="submit"]:focus {
   border-color: #663D1C;
 }
 
+.upload-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 2em;
+  border-bottom: 3px solid #d7d1cf;
+  margin: 0 auto 1.5em;
+  position: relative;
+  z-index: 20;
+}
+
+.upload-tabs button {
+  background: transparent;
+  border: 0;
+  border-bottom: 5px solid transparent;
+  color: #bcaaa4;
+  cursor: pointer;
+  font-size: 1.2em;
+  font-weight: bold;
+  padding: 0.5em 1em 0.45em;
+}
+
+.upload-tabs button.active {
+  border-bottom-color: #0D9CB2;
+  color: #663D1C;
+}
+
+.upload-tabs button:hover,
+.upload-tabs button:focus {
+  color: #663D1C;
+}
+
+.upload-panel {
+  display: none;
+}
+
+.upload-panel.active {
+  display: block;
+}
+
 #upload > form {
   text-align: center;
 }
@@ -174,6 +214,21 @@ input[type="submit"]:focus {
   #upload.file-selected fieldset {
     background-image: none;
   }
+
+#upload.upload-mode-url fieldset {
+  background-image: none;
+}
+
+#url_select {
+  box-sizing: border-box;
+  margin-top: 4em;
+  max-width: 28em;
+  width: 90%;
+}
+
+#upload.upload-ready #url_select {
+  margin-top: 1em;
+}
 
 
 /* ==========================================================================

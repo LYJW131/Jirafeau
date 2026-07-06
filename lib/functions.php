@@ -449,6 +449,359 @@ function jirafeau_upload($file, $one_time_download, $key, $time, $ip, $crypt, $l
     return jirafeau_add_file($file, $one_time_download, $key, $time, $ip, $crypt, $link_name_length, $file_hash_method);
 }
 
+function jirafeau_http_status_code($headers)
+{
+    for ($i = count($headers) - 1; $i >= 0; $i--) {
+        if (preg_match('/^HTTP\/\S+\s+(\d{3})/i', $headers[$i], $m)) {
+            return intval($m[1]);
+        }
+    }
+    return 0;
+}
+
+function jirafeau_http_header($headers, $name)
+{
+    $name = strtolower($name);
+    for ($i = count($headers) - 1; $i >= 0; $i--) {
+        $header = $headers[$i];
+        $pos = strpos($header, ':');
+        if ($pos === false) {
+            continue;
+        }
+        if (strtolower(trim(substr($header, 0, $pos))) === $name) {
+            return trim(substr($header, $pos + 1));
+        }
+    }
+    return '';
+}
+
+function jirafeau_url_path_normalize($path)
+{
+    $segments = explode('/', $path);
+    $out = array();
+    foreach ($segments as $segment) {
+        if ($segment === '' || $segment === '.') {
+            continue;
+        }
+        if ($segment === '..') {
+            array_pop($out);
+            continue;
+        }
+        $out[] = $segment;
+    }
+    return '/' . implode('/', $out);
+}
+
+function jirafeau_url_resolve($base_url, $location)
+{
+    $location = trim($location);
+    if ($location === '') {
+        return false;
+    }
+    if (parse_url($location, PHP_URL_SCHEME) !== null) {
+        return $location;
+    }
+
+    $base = parse_url($base_url);
+    if ($base === false || empty($base['scheme']) || empty($base['host'])) {
+        return false;
+    }
+
+    if (strpos($location, '//') === 0) {
+        return $base['scheme'] . ':' . $location;
+    }
+
+    $authority = $base['scheme'] . '://' . $base['host'];
+    if (isset($base['port'])) {
+        $authority .= ':' . $base['port'];
+    }
+
+    $query = '';
+    if ($location[0] === '?') {
+        $path = isset($base['path']) ? $base['path'] : '/';
+        $query = $location;
+    } else {
+        $location_parts = explode('?', $location, 2);
+        $location_path = $location_parts[0];
+        if (isset($location_parts[1])) {
+            $query = '?' . $location_parts[1];
+        }
+
+        if (isset($location_path[0]) && $location_path[0] === '/') {
+            $path = $location_path;
+        } else {
+            $base_path = isset($base['path']) ? $base['path'] : '/';
+            $base_dir = preg_replace('#/[^/]*$#', '/', $base_path);
+            if ($base_dir === null || $base_dir === '') {
+                $base_dir = '/';
+            }
+            $path = $base_dir . $location_path;
+        }
+    }
+
+    return $authority . jirafeau_url_path_normalize($path) . $query;
+}
+
+function jirafeau_remote_url_validation_error($url)
+{
+    $parts = parse_url($url);
+    if ($parts === false || empty($parts['scheme']) || empty($parts['host'])) {
+        return 'Remote URL is invalid.';
+    }
+
+    $scheme = strtolower($parts['scheme']);
+    if ($scheme !== 'http' && $scheme !== 'https') {
+        return 'Only http and https URLs are allowed.';
+    }
+
+    if (!empty($parts['user']) || !empty($parts['pass'])) {
+        return 'URLs with embedded credentials are not allowed.';
+    }
+
+    $host = trim($parts['host'], '[]');
+    $ips = array();
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        $ips[] = $host;
+    } else {
+        $dns_record_types = defined('DNS_AAAA') ? DNS_A + DNS_AAAA : DNS_A;
+        $records = function_exists('dns_get_record') ? @dns_get_record($host, $dns_record_types) : false;
+        if (is_array($records)) {
+            foreach ($records as $record) {
+                if (!empty($record['ip'])) {
+                    $ips[] = $record['ip'];
+                }
+                if (!empty($record['ipv6'])) {
+                    $ips[] = $record['ipv6'];
+                }
+            }
+        }
+        if (empty($ips)) {
+            $ipv4_records = @gethostbynamel($host);
+            if (is_array($ipv4_records)) {
+                $ips = array_merge($ips, $ipv4_records);
+            }
+        }
+    }
+
+    if (empty($ips)) {
+        return 'Remote host cannot be resolved.';
+    }
+
+    foreach ($ips as $ip) {
+        if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return 'Remote URL resolves to a private or reserved address.';
+        }
+    }
+
+    return '';
+}
+
+function jirafeau_remote_filename_from_headers($headers, $url)
+{
+    $name = '';
+    $disposition = jirafeau_http_header($headers, 'Content-Disposition');
+    if (!empty($disposition)) {
+        if (preg_match('/filename\*=([^;\r\n]+)/i', $disposition, $m)) {
+            $name = trim($m[1], " \t\"'");
+            if (stripos($name, "UTF-8''") === 0) {
+                $name = substr($name, 7);
+            }
+            $name = rawurldecode($name);
+        } elseif (preg_match('/filename="?([^";\r\n]+)"?/i', $disposition, $m)) {
+            $name = $m[1];
+        }
+    }
+
+    if ($name === '') {
+        $path = parse_url($url, PHP_URL_PATH);
+        if (!empty($path)) {
+            $name = rawurldecode(basename($path));
+        }
+    }
+
+    $name = preg_replace('/[[:cntrl:]\/\\\\]+/', '_', $name);
+    $name = trim($name, " \t\n\r\0\x0B.");
+    if ($name === '') {
+        $name = 'remote-file';
+    }
+    if (strlen($name) > 255) {
+        $name = substr($name, 0, 255);
+    }
+    return $name;
+}
+
+function jirafeau_remote_mime_from_headers($headers, $file_path)
+{
+    $type = jirafeau_http_header($headers, 'Content-Type');
+    if (!empty($type)) {
+        $type_parts = explode(';', $type, 2);
+        $type = trim($type_parts[0]);
+    }
+    if (empty($type) && function_exists('mime_content_type')) {
+        $type = mime_content_type($file_path);
+    }
+    return empty($type) ? 'application/octet-stream' : $type;
+}
+
+function jirafeau_download_remote_url($url, $max_file_size)
+{
+    $url = trim($url);
+    $max_bytes = $max_file_size > 0 ? $max_file_size * 1024 * 1024 : 0;
+    $redirects_left = 5;
+    $current_url = $url;
+
+    while ($redirects_left >= 0) {
+        $validation_error = jirafeau_remote_url_validation_error($current_url);
+        if (!empty($validation_error)) {
+            return array('error' => array('has_error' => true, 'why' => $validation_error));
+        }
+
+        $context = stream_context_create(array(
+            'http' => array(
+                'method' => 'GET',
+                'follow_location' => 0,
+                'ignore_errors' => true,
+                'timeout' => 30,
+                'header' => "Accept: */*\r\nUser-Agent: Jirafeau remote URL importer\r\n"
+            )
+        ));
+
+        $http_response_header = array();
+        $input = @fopen($current_url, 'rb', false, $context);
+        if ($input === false) {
+            return array('error' => array('has_error' => true, 'why' => 'Remote URL cannot be opened.'));
+        }
+
+        $headers = isset($http_response_header) ? $http_response_header : array();
+        $status = jirafeau_http_status_code($headers);
+        if ($status >= 300 && $status < 400) {
+            $location = jirafeau_http_header($headers, 'Location');
+            fclose($input);
+            if ($location === '') {
+                return array('error' => array('has_error' => true, 'why' => 'Remote URL redirected without a Location header.'));
+            }
+            $next_url = jirafeau_url_resolve($current_url, $location);
+            if ($next_url === false) {
+                return array('error' => array('has_error' => true, 'why' => 'Remote URL redirect is invalid.'));
+            }
+            $current_url = $next_url;
+            $redirects_left--;
+            continue;
+        }
+
+        if ($status < 200 || $status >= 300) {
+            fclose($input);
+            return array('error' => array('has_error' => true, 'why' => 'Remote URL returned HTTP status ' . $status . '.'));
+        }
+
+        $content_length = jirafeau_http_header($headers, 'Content-Length');
+        if ($max_bytes > 0 && $content_length !== '' && intval($content_length) > $max_bytes) {
+            fclose($input);
+            return array('error' => array('has_error' => true, 'why' => 'Remote file exceeds the maximum authorized file size.'));
+        }
+
+        $tmp_name = tempnam(VAR_ASYNC, 'url_');
+        if ($tmp_name === false) {
+            fclose($input);
+            return array('error' => array('has_error' => true, 'why' => 'Cannot create a temporary file for the remote download.'));
+        }
+
+        $output = fopen($tmp_name, 'wb');
+        if ($output === false) {
+            fclose($input);
+            unlink($tmp_name);
+            return array('error' => array('has_error' => true, 'why' => 'Cannot write the temporary remote download.'));
+        }
+
+        $size = 0;
+        while (!feof($input)) {
+            $chunk = fread($input, 1024 * 1024);
+            if ($chunk === false) {
+                fclose($input);
+                fclose($output);
+                unlink($tmp_name);
+                return array('error' => array('has_error' => true, 'why' => 'Cannot read from the remote URL.'));
+            }
+            if ($chunk === '') {
+                $metadata = stream_get_meta_data($input);
+                if (!empty($metadata['timed_out'])) {
+                    fclose($input);
+                    fclose($output);
+                    unlink($tmp_name);
+                    return array('error' => array('has_error' => true, 'why' => 'Remote URL download timed out.'));
+                }
+                continue;
+            }
+            $size += strlen($chunk);
+            if ($max_bytes > 0 && $size > $max_bytes) {
+                fclose($input);
+                fclose($output);
+                unlink($tmp_name);
+                return array('error' => array('has_error' => true, 'why' => 'Remote file exceeds the maximum authorized file size.'));
+            }
+            if (fwrite($output, $chunk) === false) {
+                fclose($input);
+                fclose($output);
+                unlink($tmp_name);
+                return array('error' => array('has_error' => true, 'why' => 'Cannot write the remote download.'));
+            }
+        }
+
+        fclose($input);
+        fclose($output);
+
+        return array(
+            'error' => array('has_error' => false, 'why' => ''),
+            'tmp_name' => $tmp_name,
+            'name' => jirafeau_remote_filename_from_headers($headers, $current_url),
+            'type' => jirafeau_remote_mime_from_headers($headers, $tmp_name),
+            'size' => $size
+        );
+    }
+
+    return array('error' => array('has_error' => true, 'why' => 'Remote URL has too many redirects.'));
+}
+
+function jirafeau_import_url($url, $one_time_download, $key, $time, $ip, $crypt, $link_name_length, $file_hash_method, $max_file_size)
+{
+    $remote_file = jirafeau_download_remote_url($url, $max_file_size);
+    if (empty($remote_file)) {
+        return array(
+            'error' => array('has_error' => true, 'why' => 'Remote download did not return a file.'),
+            'link' => '',
+            'delete_link' => ''
+        );
+    }
+    if ($remote_file['error']['has_error']) {
+        return array(
+            'error' => $remote_file['error'],
+            'link' => '',
+            'delete_link' => ''
+        );
+    }
+
+    $res = jirafeau_add_file(
+        $remote_file,
+        $one_time_download,
+        $key,
+        $time,
+        $ip,
+        $crypt,
+        $link_name_length,
+        $file_hash_method,
+        'move'
+    );
+
+    if (!empty($res) && !$res['error']['has_error']) {
+        $res['file_name'] = $remote_file['name'];
+        $res['mime_type'] = $remote_file['type'];
+    } elseif (file_exists($remote_file['tmp_name'])) {
+        unlink($remote_file['tmp_name']);
+    }
+
+    return $res;
+}
+
 /**
  *
  * @param bool $crypt_module_enabled
@@ -484,7 +837,7 @@ function jirafeau_handle_add_file_encryption($crypt_module_enabled, $file_path)
  * @param $ip uploader's ip
  * @param $crypt boolean asking to crypt or not
  * @param $link_name_length size of the link name
- * @param $is_upload, determines if the file is uploaded or local - it controls which file-functions are used
+ * @param $is_upload, determines if the file is uploaded, linked from a local path, or moved from a local temporary path
  * @return array  an array containing some information
  *   'error' => information on possible errors
  *   'link' => the link name of the uploaded file
@@ -493,7 +846,11 @@ function jirafeau_handle_add_file_encryption($crypt_module_enabled, $file_path)
 function jirafeau_add_file($file, $one_time_download, $key, $time, $ip, $crypt, $link_name_length, $file_hash_method, $is_upload = true)
 {
     // TODO needs to be adapted
-    $move_operation = $is_upload ? 'move_uploaded_file' : 'symlink';
+    if ($is_upload === 'move') {
+        $move_operation = 'rename';
+    } else {
+        $move_operation = $is_upload ? 'move_uploaded_file' : 'symlink';
+    }
 
     /* array representing no error */
     $noerr = array('has_error' => false, 'why' => '');
