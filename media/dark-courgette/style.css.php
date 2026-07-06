@@ -106,7 +106,8 @@ table a:focus {
   text-decoration: none;
 }
 
-input[type="submit"] {
+input[type="submit"],
+input[type="button"] {
   background: #555;
   border: 0;
   padding: 0.4em 2.2em;
@@ -129,7 +130,9 @@ input[type="password"] {
 select { width: 100%; }
 
 input[type="submit"]:hover,
-input[type="submit"]:focus {
+input[type="submit"]:focus,
+input[type="button"]:hover,
+input[type="button"]:focus {
   border: 0;
   color: #555;
   position: relative;
@@ -230,6 +233,53 @@ input[type="submit"]:focus {
 
 #upload.upload-ready #url_select {
   margin-top: 1em;
+}
+
+.file-selection-summary {
+  color: #fff;
+  font-weight: bold;
+  margin-top: 0.8em;
+  position: relative;
+  z-index: 20;
+}
+
+.folder-select-row {
+  margin-top: 0.6em;
+  position: relative;
+  z-index: 20;
+}
+
+.file-selection-list {
+  list-style: none;
+  margin: 0.5em auto;
+  max-width: 28em;
+  padding: 0;
+  position: relative;
+  text-align: left;
+  z-index: 20;
+}
+
+.file-selection-list li {
+  border-bottom: 1px solid #555;
+  padding: 0.25em 0;
+}
+
+#clear_file_selection {
+  background: transparent;
+  border: 1px solid #999;
+  color: #fff;
+  display: none;
+  font-size: 0.9em;
+  margin: 0.5em;
+  padding: 0.2em 0.8em;
+}
+
+#clear_file_selection:hover,
+#clear_file_selection:focus {
+  background: #212121;
+  border: 1px solid #fff;
+  color: #fff;
+  margin-bottom: 0.5em;
 }
 
 

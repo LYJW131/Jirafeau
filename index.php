@@ -156,14 +156,30 @@ elseif (true === jirafeau_challenge_upload_ip($cfg, get_ip_address($cfg))) {
 
     <div id="upload_panel_file" class="upload-panel active" role="tabpanel" aria-labelledby="upload_tab_file">
     <p>
-        <input type="file" id="file_select" size="30"
+        <input type="file" id="file_select" size="30" multiple
     onchange="control_selected_file_size(<?php echo $cfg['maximal_upload_size'] ?>, '<?php
             if ($cfg['maximal_upload_size'] >= 1024) {
                 echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . number_format($cfg['maximal_upload_size'] / 1024, 2) . " GB.";
             } elseif ($cfg['maximal_upload_size'] > 0) {
                 echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . $cfg['maximal_upload_size'] . " MB.";
             }
-?>')"/>
+?>', 'file_select')"/>
+    </p>
+    <p class="folder-select-row">
+        <label for="folder_select"><?php echo t('UPLOAD_FOLDER'); ?></label>
+        <input type="file" id="folder_select" webkitdirectory directory multiple
+    onchange="control_selected_file_size(<?php echo $cfg['maximal_upload_size'] ?>, '<?php
+            if ($cfg['maximal_upload_size'] >= 1024) {
+                echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . number_format($cfg['maximal_upload_size'] / 1024, 2) . " GB.";
+            } elseif ($cfg['maximal_upload_size'] > 0) {
+                echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . $cfg['maximal_upload_size'] . " MB.";
+            }
+?>', 'folder_select')"/>
+    </p>
+    <div id="file_selection_summary" class="file-selection-summary"></div>
+    <ul id="file_selection_list" class="file-selection-list"></ul>
+    <p>
+        <input type="button" id="clear_file_selection" value="<?php echo t('CLEAR_SELECTED_FILES'); ?>" onclick="clear_selected_files()" />
     </p>
     </div>
 
