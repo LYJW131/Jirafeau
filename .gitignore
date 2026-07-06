@@ -1,0 +1,16 @@
+lib/config.local.php
+lib/tos.local.txt
+media/custom/
+media/dark-custom/
+var-*
+*._*
+composer.phar
+/vendor
+.idea/
+
+# Ignore file starting with dot, but keep others
+.*
+!.gitlab-ci.yml
+!.gitignore
+!.dockerignore
+!.htaccess.sample
