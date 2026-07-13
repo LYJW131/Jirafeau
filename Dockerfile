@@ -3,9 +3,9 @@ LABEL org.opencontainers.image.authors="jerome@jutteau.fr"
 ARG INI="php"
 
 # base install
-RUN apk update && \
-    apk add lighttpd && \
-    rm -rf /var/cache/apk/* && \
+RUN apk add --no-cache lighttpd libzip-dev $PHPIZE_DEPS && \
+    docker-php-ext-install zip && \
+    apk del $PHPIZE_DEPS && \
     ln -snf /usr/share/zoneinfo/Etc/UTC /etc/localtime  && \
     echo "UTC" > /etc/timezone
 

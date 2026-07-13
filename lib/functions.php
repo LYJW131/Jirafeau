@@ -449,6 +449,515 @@ function jirafeau_upload($file, $one_time_download, $key, $time, $ip, $crypt, $l
     return jirafeau_add_file($file, $one_time_download, $key, $time, $ip, $crypt, $link_name_length, $file_hash_method);
 }
 
+function jirafeau_uploaded_files_array($files)
+{
+    $out = array();
+    if (!isset($files['name'])) {
+        return $out;
+    }
+
+    if (is_array($files['name'])) {
+        for ($i = 0; $i < count($files['name']); $i++) {
+            $out[] = array(
+                'name' => $files['name'][$i],
+                'type' => isset($files['type'][$i]) ? $files['type'][$i] : '',
+                'tmp_name' => isset($files['tmp_name'][$i]) ? $files['tmp_name'][$i] : '',
+                'error' => isset($files['error'][$i]) ? $files['error'][$i] : UPLOAD_ERR_NO_FILE,
+                'size' => isset($files['size'][$i]) ? $files['size'][$i] : 0
+            );
+        }
+    } else {
+        $out[] = $files;
+    }
+
+    return $out;
+}
+
+function jirafeau_zip_entry_name($name, &$used_names)
+{
+    $name = str_replace('\\', '/', $name);
+    $segments = explode('/', $name);
+    $safe_segments = array();
+    foreach ($segments as $segment) {
+        $segment = preg_replace('/[[:cntrl:]]+/', '_', $segment);
+        $segment = trim($segment, " \t\n\r\0\x0B.");
+        if ($segment === '' || $segment === '.' || $segment === '..') {
+            continue;
+        }
+        if (strlen($segment) > 120) {
+            $segment = substr($segment, 0, 120);
+        }
+        $safe_segments[] = $segment;
+    }
+    if (count($safe_segments) === 0) {
+        $safe_segments[] = 'file';
+    }
+    $name = implode('/', $safe_segments);
+
+    $candidate = $name;
+    $index = 2;
+    while (isset($used_names[$candidate])) {
+        $extension = pathinfo($name, PATHINFO_EXTENSION);
+        $directory = dirname($name);
+        $basename = basename($name);
+        $base_name = $extension === '' ? $basename : substr($basename, 0, -strlen($extension) - 1);
+        $duplicate_name = $base_name . ' (' . $index . ')' . ($extension === '' ? '' : '.' . $extension);
+        $candidate = ($directory === '.' ? '' : $directory . '/') . $duplicate_name;
+        $index++;
+    }
+    $used_names[$candidate] = true;
+
+    return $candidate;
+}
+
+function jirafeau_create_zip_from_uploads($files, $max_file_size)
+{
+    if (!class_exists('ZipArchive')) {
+        return array('error' => array('has_error' => true, 'why' => 'PHP Zip extension is not available.'));
+    }
+
+    $uploaded_files = jirafeau_uploaded_files_array($files);
+    if (count($uploaded_files) === 0) {
+        return array('error' => array('has_error' => true, 'why' => 'No files were uploaded.'));
+    }
+
+    $max_bytes = $max_file_size > 0 ? $max_file_size * 1024 * 1024 : 0;
+    $total_size = 0;
+    foreach ($uploaded_files as $file) {
+        if ($file['error'] != UPLOAD_ERR_OK) {
+            return array('error' => array('has_error' => true, 'why' => jirafeau_upload_errstr($file['error'])));
+        }
+        if (empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+            return array('error' => array('has_error' => true, 'why' => jirafeau_upload_errstr(UPLOAD_ERR_NO_FILE)));
+        }
+        $total_size += intval($file['size']);
+        if ($max_bytes > 0 && $total_size > $max_bytes) {
+            return array('error' => array('has_error' => true, 'why' => 'The selected files exceed the maximum authorized file size.'));
+        }
+    }
+
+    $tmp_name = tempnam(VAR_ASYNC, 'zip_');
+    if ($tmp_name === false) {
+        return array('error' => array('has_error' => true, 'why' => 'Cannot create a temporary zip file.'));
+    }
+
+    $zip = new ZipArchive();
+    if ($zip->open($tmp_name, ZipArchive::OVERWRITE) !== true) {
+        if (file_exists($tmp_name)) {
+            unlink($tmp_name);
+        }
+        return array('error' => array('has_error' => true, 'why' => 'Cannot open a temporary zip file.'));
+    }
+
+    $used_names = array();
+    foreach ($uploaded_files as $file) {
+        $entry_name = jirafeau_zip_entry_name($file['name'], $used_names);
+        if (!$zip->addFile($file['tmp_name'], $entry_name)) {
+            $zip->close();
+            unlink($tmp_name);
+            return array('error' => array('has_error' => true, 'why' => 'Cannot add a file to the zip archive.'));
+        }
+    }
+
+    if (!$zip->close()) {
+        unlink($tmp_name);
+        return array('error' => array('has_error' => true, 'why' => 'Cannot finalize the zip archive.'));
+    }
+
+    $zip_size = filesize($tmp_name);
+    if ($zip_size === false) {
+        unlink($tmp_name);
+        return array('error' => array('has_error' => true, 'why' => 'Cannot read the zip archive size.'));
+    }
+    if ($max_bytes > 0 && $zip_size > $max_bytes) {
+        unlink($tmp_name);
+        return array('error' => array('has_error' => true, 'why' => 'The zip archive exceeds the maximum authorized file size.'));
+    }
+
+    return array(
+        'error' => array('has_error' => false, 'why' => ''),
+        'tmp_name' => $tmp_name,
+        'name' => 'files-' . date('Ymd-His') . '.zip',
+        'type' => 'application/zip',
+        'size' => $zip_size
+    );
+}
+
+function jirafeau_upload_zip($files, $one_time_download, $key, $time, $ip, $crypt, $link_name_length, $file_hash_method, $max_file_size)
+{
+    $zip_file = jirafeau_create_zip_from_uploads($files, $max_file_size);
+    if (empty($zip_file)) {
+        return array(
+            'error' => array('has_error' => true, 'why' => 'Zip archive was not created.'),
+            'link' => '',
+            'delete_link' => ''
+        );
+    }
+    if ($zip_file['error']['has_error']) {
+        return array(
+            'error' => $zip_file['error'],
+            'link' => '',
+            'delete_link' => ''
+        );
+    }
+
+    $res = jirafeau_add_file(
+        $zip_file,
+        $one_time_download,
+        $key,
+        $time,
+        $ip,
+        $crypt,
+        $link_name_length,
+        $file_hash_method,
+        'move'
+    );
+
+    if (!empty($res) && !$res['error']['has_error']) {
+        $res['file_name'] = $zip_file['name'];
+        $res['mime_type'] = $zip_file['type'];
+    } elseif (file_exists($zip_file['tmp_name'])) {
+        unlink($zip_file['tmp_name']);
+    }
+
+    return $res;
+}
+
+function jirafeau_zip_async_ref_path($ref)
+{
+    return VAR_ASYNC . s2p("$ref") . "$ref";
+}
+
+function jirafeau_zip_async_data_path($ref, $file_index)
+{
+    return VAR_ASYNC . s2p("$ref") . "$ref" . '_' . intval($file_index) . '_data';
+}
+
+function jirafeau_zip_async_write_ref($ref, $a, $next_code)
+{
+    $handle = fopen(jirafeau_zip_async_ref_path($ref), 'w');
+    if ($handle === false) {
+        return false;
+    }
+    fwrite(
+        $handle,
+        $a['file_name'] . NL . $a['mime_type'] . NL . $a['key'] . NL .
+            $a['time'] . NL . $a['onetime'] . NL . $a['ip'] . NL .
+            time() . NL . $next_code . NL . json_encode($a['entries']) . NL .
+            json_encode($a['sizes']) . NL . json_encode($a['directories']) . NL
+    );
+    fclose($handle);
+    return true;
+}
+
+function jirafeau_get_zip_async_ref($ref)
+{
+    $out = array();
+    $refinfos = jirafeau_zip_async_ref_path($ref);
+
+    if (!file_exists($refinfos)) {
+        return $out;
+    }
+
+    $c = file($refinfos);
+    if ($c === false || count($c) < 10) {
+        return $out;
+    }
+
+    $entries = json_decode(trim($c[8]), true);
+    $sizes = json_decode(trim($c[9]), true);
+    if (!is_array($entries) || !is_array($sizes) || count($entries) !== count($sizes)) {
+        return $out;
+    }
+
+    $out['file_name'] = trim($c[0]);
+    $out['mime_type'] = trim($c[1]);
+    $out['key'] = trim($c[2], NL);
+    $out['time'] = trim($c[3]);
+    $out['onetime'] = trim($c[4]);
+    $out['ip'] = trim($c[5]);
+    $out['last_edited'] = trim($c[6]);
+    $out['next_code'] = trim($c[7]);
+    $out['entries'] = $entries;
+    $out['sizes'] = $sizes;
+    $out['directories'] = count($c) >= 11 ? json_decode(trim($c[10]), true) : array();
+    if (!is_array($out['directories'])) {
+        return array();
+    }
+    return $out;
+}
+
+function jirafeau_zip_async_current_size($ref, $entry_count)
+{
+    $size = 0;
+    for ($i = 0; $i < $entry_count; $i++) {
+        $path = jirafeau_zip_async_data_path($ref, $i);
+        if (file_exists($path)) {
+            $file_size = filesize($path);
+            if ($file_size !== false) {
+                $size += $file_size;
+            }
+        }
+    }
+    return $size;
+}
+
+function jirafeau_zip_async_init($filenames, $filesizes, $one_time, $key, $time, $ip, $directories = array())
+{
+    if (!class_exists('ZipArchive')) {
+        return 'Error: PHP Zip extension is not available.';
+    }
+    if (!is_array($filenames) || !is_array($filesizes) ||
+        count($filesizes) !== count($filenames) || !is_array($directories) ||
+        (count($filenames) === 0 && count($directories) === 0)) {
+        return 'Error: missing filenames.';
+    }
+
+    $used_names = array();
+    $entries = array();
+    $sizes = array();
+    foreach ($filenames as $index => $filename) {
+        if (!is_numeric($filesizes[$index]) || intval($filesizes[$index]) < 0) {
+            return 'Error: invalid file size.';
+        }
+        $entries[] = jirafeau_zip_entry_name($filename, $used_names);
+        $sizes[] = intval($filesizes[$index]);
+    }
+    $safe_directories = array();
+    foreach ($directories as $directory) {
+        $safe_directories[] = jirafeau_zip_entry_name($directory, $used_names);
+    }
+
+    /* Create temporary folder. */
+    $ref = '';
+    $p = '';
+    $code = jirafeau_gen_random(4);
+    do {
+        $ref = jirafeau_gen_random(32);
+        $p = VAR_ASYNC . s2p($ref);
+    } while (file_exists($p));
+    @mkdir($p, 0755, true);
+    if (!file_exists($p)) {
+        return 'Error: cannot create async folder.';
+    }
+
+    /* sha256 password or empty */
+    $password = '';
+    if (!empty($key)) {
+        $password = '[SHA256]' . hash('sha256', $key);
+    }
+
+    $a = array(
+        'file_name' => 'files-' . date('Ymd-His') . '.zip',
+        'mime_type' => 'application/zip',
+        'key' => $password,
+        'time' => $time,
+        'onetime' => $one_time ? 'O' : 'R',
+        'ip' => $ip,
+        'entries' => $entries,
+        'sizes' => $sizes,
+        'directories' => $safe_directories
+    );
+
+    if (!jirafeau_zip_async_write_ref($ref, $a, $code)) {
+        jirafeau_async_delete($ref);
+        return 'Error: cannot write async zip information.';
+    }
+
+    foreach ($entries as $index => $entry) {
+        if (!touch(jirafeau_zip_async_data_path($ref, $index))) {
+            jirafeau_async_delete($ref);
+            return 'Error: cannot initialize async zip data.';
+        }
+    }
+
+    return $ref . NL . $code;
+}
+
+function jirafeau_zip_async_push($ref, $file_index, $data, $code, $max_file_size)
+{
+    $a = jirafeau_get_zip_async_ref($ref);
+    if (count($a) == 0) {
+        return "Error: cannot find transfer";
+    }
+    if ($a['next_code'] != "$code") {
+        return "Error: bad transfer code";
+    }
+    $file_index = intval($file_index);
+    if ($file_index < 0 || $file_index >= count($a['entries'])) {
+        return "Error: bad file index";
+    }
+    if ($data['error'] != UPLOAD_ERR_OK) {
+        if ($data['error'] == UPLOAD_ERR_INI_SIZE || $data['error'] == UPLOAD_ERR_FORM_SIZE) {
+            return "Error 23";
+        }
+        $data_details = print_r($data, true);
+        return "Error: upload error: {$data_details}";
+    }
+    if (empty($data['tmp_name'])) {
+        return "Error: missing tmp_name";
+    }
+    if (!is_uploaded_file($data['tmp_name'])) {
+        return "Error: tmp_name may not be uploaded";
+    }
+
+    $r_path = $data['tmp_name'];
+    $w_path = jirafeau_zip_async_data_path($ref, $file_index);
+    $current_file_size = file_exists($w_path) ? filesize($w_path) : 0;
+    $incoming_size = filesize($r_path);
+
+    if ($current_file_size === false || $incoming_size === false ||
+        $current_file_size + $incoming_size > $a['sizes'][$file_index]) {
+        jirafeau_async_delete($ref);
+        return "Error: uploaded data exceeds expected file size";
+    }
+
+    if ($max_file_size > 0 &&
+        jirafeau_zip_async_current_size($ref, count($a['entries'])) + $incoming_size > $max_file_size * 1024 * 1024) {
+        jirafeau_async_delete($ref);
+        return "Error: file size is above upload limit";
+    }
+
+    $r = fopen($r_path, 'rb');
+    $w = fopen($w_path, 'ab');
+    if ($r === false || $w === false) {
+        if ($r !== false) {
+            fclose($r);
+        }
+        if ($w !== false) {
+            fclose($w);
+        }
+        jirafeau_async_delete($ref);
+        return "Error: cannot write file";
+    }
+    while (!feof($r)) {
+        if (fwrite($w, fread($r, 1024)) === false) {
+            fclose($r);
+            fclose($w);
+            jirafeau_async_delete($ref);
+            return "Error: cannot write file";
+        }
+    }
+    fclose($r);
+    fclose($w);
+    unlink($r_path);
+
+    $code = jirafeau_gen_random(4);
+    if (!jirafeau_zip_async_write_ref($ref, $a, $code)) {
+        jirafeau_async_delete($ref);
+        return "Error: cannot update transfer";
+    }
+
+    return $code;
+}
+
+function jirafeau_zip_async_end($ref, $code, $crypt, $link_name_length, $file_hash_method, $max_file_size = 0)
+{
+    $a = jirafeau_get_zip_async_ref($ref);
+    if (count($a) == 0 || $a['next_code'] != "$code") {
+        return "Error: bad code for ending transfer";
+    }
+
+    $tmp_name = tempnam(VAR_ASYNC, 'zip_');
+    if ($tmp_name === false) {
+        jirafeau_async_delete($ref);
+        return "Error: cannot create zip file";
+    }
+
+    $zip = new ZipArchive();
+    if ($zip->open($tmp_name, ZipArchive::OVERWRITE) !== true) {
+        unlink($tmp_name);
+        jirafeau_async_delete($ref);
+        return "Error: cannot open zip file";
+    }
+
+    foreach ($a['directories'] as $directory_name) {
+        if (!$zip->addEmptyDir($directory_name)) {
+            $zip->close();
+            if (file_exists($tmp_name)) {
+                unlink($tmp_name);
+            }
+            jirafeau_async_delete($ref);
+            return "Error: cannot add directory to zip";
+        }
+    }
+
+    foreach ($a['entries'] as $i => $entry_name) {
+        $data_path = jirafeau_zip_async_data_path($ref, $i);
+        if (!file_exists($data_path) || filesize($data_path) !== $a['sizes'][$i]) {
+            $zip->close();
+            if (file_exists($tmp_name)) {
+                unlink($tmp_name);
+            }
+            jirafeau_async_delete($ref);
+            return "Error: missing uploaded file";
+        }
+        if (!$zip->addFile($data_path, $entry_name)) {
+            $zip->close();
+            if (file_exists($tmp_name)) {
+                unlink($tmp_name);
+            }
+            jirafeau_async_delete($ref);
+            return "Error: cannot add file to zip";
+        }
+    }
+
+    if (!$zip->close()) {
+        if (file_exists($tmp_name)) {
+            unlink($tmp_name);
+        }
+        jirafeau_async_delete($ref);
+        return "Error: cannot finalize zip file";
+    }
+
+    $zip_size = filesize($tmp_name);
+    if ($zip_size === false) {
+        if (file_exists($tmp_name)) {
+            unlink($tmp_name);
+        }
+        jirafeau_async_delete($ref);
+        return "Error: cannot read zip file size";
+    }
+    if ($max_file_size > 0 && $zip_size > $max_file_size * 1024 * 1024) {
+        if (file_exists($tmp_name)) {
+            unlink($tmp_name);
+        }
+        jirafeau_async_delete($ref);
+        return "Error: zip file is above upload limit";
+    }
+
+    $zip_file = array(
+        'tmp_name' => $tmp_name,
+        'name' => $a['file_name'],
+        'type' => 'application/zip',
+        'size' => $zip_size
+    );
+
+    $res = jirafeau_add_file(
+        $zip_file,
+        $a['onetime'] == 'O',
+        $a['key'],
+        $a['time'],
+        $a['ip'],
+        $crypt,
+        $link_name_length,
+        $file_hash_method,
+        'move',
+        true
+    );
+
+    if (empty($res) || $res['error']['has_error']) {
+        if (file_exists($tmp_name)) {
+            unlink($tmp_name);
+        }
+        return "Error: " . $res['error']['why'];
+    }
+
+    jirafeau_async_delete($ref);
+    return $res['link'] . NL . $res['delete_link'] . NL . urlencode($res['crypt_key']) .
+        NL . rawurlencode($a['file_name']) . NL . rawurlencode('application/zip');
+}
+
 function jirafeau_http_status_code($headers)
 {
     for ($i = count($headers) - 1; $i >= 0; $i--) {
@@ -1672,6 +2181,13 @@ function jirafeau_async_delete($ref)
     if (file_exists(VAR_ASYNC . $p . $ref . '_data')) {
         unlink(VAR_ASYNC . $p . $ref . '_data');
     }
+    if (file_exists(VAR_ASYNC . $p) && ($nodes = scandir(VAR_ASYNC . $p)) !== false) {
+        foreach ($nodes as $node) {
+            if (strpos($node, $ref . '_') === 0 && is_file(VAR_ASYNC . $p . $node)) {
+                unlink(VAR_ASYNC . $p . $node);
+            }
+        }
+    }
     $parse = VAR_ASYNC . $p;
     $scan = array();
     while (file_exists($parse)
@@ -2480,6 +2996,10 @@ function jirafeau_create_upload_finished_box($preview = true, $download_pass = n
     <p><?php echo t('VALID_UNTIL'); ?>:</p>
     <p id="date"></p>
     </div>
+
+    <p>
+        <input type="button" id="upload_more_button" value="<?php echo t('UPLOAD_ANOTHER'); ?>" onclick="reset_upload_form()" />
+    </p>
 </div>
 <?php
 }
