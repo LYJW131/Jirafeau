@@ -1385,15 +1385,9 @@ function jirafeau_remote_import_reference($link_name_length)
 function jirafeau_init_remote_import($url, $one_time_download, $key, $time, $ip, $crypt, $link_name_length)
 {
     $url = trim($url);
-    $parts = parse_url($url);
-    if ($parts === false || empty($parts['scheme']) || empty($parts['host'])) {
-        return array('error' => array('has_error' => true, 'why' => 'Remote URL is invalid.'));
-    }
-    if (!in_array(strtolower($parts['scheme']), array('http', 'https'), true)) {
-        return array('error' => array('has_error' => true, 'why' => 'Only http and https URLs are allowed.'));
-    }
-    if (!empty($parts['user']) || !empty($parts['pass'])) {
-        return array('error' => array('has_error' => true, 'why' => 'URLs with embedded credentials are not allowed.'));
+    $validation_error = jirafeau_remote_url_validation_error($url);
+    if ($validation_error !== '') {
+        return array('error' => array('has_error' => true, 'why' => $validation_error));
     }
 
     $link = jirafeau_remote_import_reference($link_name_length);
