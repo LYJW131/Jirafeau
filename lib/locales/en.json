@@ -22,6 +22,8 @@
     "UPLOAD_ANOTHER": "Upload another",
     "CLEAR_SELECTED_FILES": "Clear selected files",
     "SELECTED_FILES": "Selected files",
+    "SELECTED_FOLDERS": "Folders",
+    "ONLY_ONE_FOLDER": "Please upload one folder at a time.",
     "SEND": "Send",
     "UP": "Uploading …",
     "ONE_TIME_DL": "One-time download",

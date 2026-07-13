@@ -91,6 +91,8 @@
     "UPLOAD_ANOTHER": "继续上传",
     "CLEAR_SELECTED_FILES": "清空已选文件",
     "SELECTED_FILES": "已选文件",
+    "SELECTED_FOLDERS": "文件夹",
+    "ONLY_ONE_FOLDER": "一次只能上传一个文件夹。",
     "SEND": "发送",
     "SIZE": "大小",
     "NO_ADMIN": "抱歉，管理界面未启用。",

@@ -154,9 +154,48 @@ elseif (true === jirafeau_challenge_upload_ip($cfg, get_ip_address($cfg))) {
         </button>
     </div>
 
-    <div id="upload_panel_file" class="upload-panel active" role="tabpanel" aria-labelledby="upload_tab_file">
+    <div id="upload_panel_file" class="upload-panel active" role="tabpanel" aria-labelledby="upload_tab_file"
+        ondragover="upload_drag_over(event)" ondragleave="upload_drag_leave(event)"
+        ondrop="upload_drop_files(event, <?php echo $cfg['maximal_upload_size'] ?>, '<?php
+            if ($cfg['maximal_upload_size'] >= 1024) {
+                echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . number_format($cfg['maximal_upload_size'] / 1024, 2) . " GB.";
+            } elseif ($cfg['maximal_upload_size'] > 0) {
+                echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . $cfg['maximal_upload_size'] . " MB.";
+            }
+?>')">
+    <div class="upload-picker-icons">
+        <button type="button" class="upload-picker-icon upload-picker-file"
+            title="<?php echo jirafeau_escape($upload_local_label); ?>"
+            aria-label="<?php echo jirafeau_escape($upload_local_label); ?>"
+            onclick="document.getElementById('file_select').click()">
+            <svg viewBox="0 0 96 96" aria-hidden="true">
+                <path d="M24 10h30l18 18v58H24z" />
+                <path d="M54 10v18h18" />
+                <path d="M32 58h32M48 42v32" />
+            </svg>
+            <span><?php echo jirafeau_escape($upload_local_label); ?></span>
+        </button>
+        <button type="button" class="upload-picker-icon upload-picker-folder"
+            title="<?php echo t('UPLOAD_FOLDER'); ?>"
+            aria-label="<?php echo t('UPLOAD_FOLDER'); ?>"
+            onclick="select_upload_folder(<?php echo $cfg['maximal_upload_size'] ?>, '<?php
+                if ($cfg['maximal_upload_size'] >= 1024) {
+                    echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . number_format($cfg['maximal_upload_size'] / 1024, 2) . " GB.";
+                } elseif ($cfg['maximal_upload_size'] > 0) {
+                    echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . $cfg['maximal_upload_size'] . " MB.";
+                }
+?>')">
+            <svg viewBox="0 0 120 96" aria-hidden="true">
+                <path d="M8 22h36l10 12h58v48H8z" />
+                <path d="M8 22v-8h32l10 12" />
+                <path d="M46 60h28M60 46v28" />
+            </svg>
+            <span><?php echo t('UPLOAD_FOLDER'); ?></span>
+        </button>
+    </div>
+
     <p>
-        <input type="file" id="file_select" size="30" multiple
+        <input type="file" id="file_select" class="hidden-file-input" size="30" multiple
     onchange="control_selected_file_size(<?php echo $cfg['maximal_upload_size'] ?>, '<?php
             if ($cfg['maximal_upload_size'] >= 1024) {
                 echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . number_format($cfg['maximal_upload_size'] / 1024, 2) . " GB.";
@@ -166,8 +205,7 @@ elseif (true === jirafeau_challenge_upload_ip($cfg, get_ip_address($cfg))) {
 ?>', 'file_select')"/>
     </p>
     <p class="folder-select-row">
-        <label for="folder_select"><?php echo t('UPLOAD_FOLDER'); ?></label>
-        <input type="file" id="folder_select" webkitdirectory directory multiple
+        <input type="file" id="folder_select" class="hidden-file-input" webkitdirectory directory multiple
     onchange="control_selected_file_size(<?php echo $cfg['maximal_upload_size'] ?>, '<?php
             if ($cfg['maximal_upload_size'] >= 1024) {
                 echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . number_format($cfg['maximal_upload_size'] / 1024, 2) . " GB.";
@@ -226,6 +264,7 @@ if ($cfg['download_password_requirement'] === 'generated') {
             <?php jirafeau_create_selection_array($cfg); ?> 
         </td>
         </tr>
+        </table>
 
         <?php
 if ($cfg['maximal_upload_size'] >= 1024) {
@@ -243,7 +282,6 @@ if ($cfg['maximal_upload_size'] >= 1024) {
     <p>
     <input type="submit" id="send" value="<?php echo t('SEND'); ?>"/>
     </p>
-        </table>
     </div> </fieldset></form>
 
     <?php

@@ -50,12 +50,16 @@ body {
   color: #fff;
   background: #212121;
   font-family: Arial, sans-serif;
-  margin: 0;
   line-height: 1.5;
+  margin: 0;
+  min-width: 0;
 }
 
 #content {
-  padding: 2em;
+  box-sizing: border-box;
+  margin: 0 auto;
+  max-width: 64em;
+  padding: 1.25em 2em 2em;
 }
 
 h1 a {
@@ -63,9 +67,9 @@ h1 a {
   background: url(logo-jirafeau.svg) no-repeat;
   background-size: 100% 100%;
   text-indent: -9999px;
-  width: 194px;
-  height: 185px;
-  margin: 1em auto;
+  width: 156px;
+  height: 149px;
+  margin: 0 auto 1.5em;
   position: relative;
   left: 0.4em;
 }
@@ -146,12 +150,30 @@ input[type="button"]:focus {
 }
 
 #upload fieldset {
-  background: url(upload.svg) no-repeat center;
-  -webkit-transition: all 0.5s ease;
-     -moz-transition: all 0.5s ease;
-      -ms-transition: all 0.5s ease;
-       -o-transition: all 0.5s ease;
-          transition: all 0.5s ease;
+  background: transparent;
+  box-sizing: border-box;
+  max-width: 42em;
+  min-height: 0;
+  min-width: 0;
+  padding: 1.25em;
+  width: 100%;
+  transition: border-color 0.2s ease;
+}
+
+#upload {
+  margin: 0 auto;
+  max-width: 42em;
+}
+
+#upload legend {
+  height: 1px;
+  margin: -1px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+  clip: rect(0 0 0 0);
 }
 
 #upload fieldset:hover {
@@ -161,9 +183,9 @@ input[type="button"]:focus {
 .upload-tabs {
   display: flex;
   justify-content: center;
-  gap: 2em;
+  gap: 0;
   border-bottom: 3px solid #555;
-  margin: 0 auto 1.5em;
+  margin: 0 auto 1.25em;
   position: relative;
   z-index: 20;
 }
@@ -176,7 +198,9 @@ input[type="button"]:focus {
   cursor: pointer;
   font-size: 1.2em;
   font-weight: bold;
-  padding: 0.5em 1em 0.45em;
+  flex: 1 1 50%;
+  min-height: 3.25em;
+  padding: 0.6em 0.75em 0.5em;
 }
 
 .upload-tabs button.active {
@@ -205,30 +229,78 @@ input[type="button"]:focus {
   margin: 0;
 }
 
-#file_select {
-  position: relative;
-  width: 100%;
-  height: 16em;
-  cursor: pointer;
-  opacity: 0;
+.hidden-file-input {
+  display: none;
 }
-  #upload.file-selected #file_select {
-    opacity: 1;
-    height: 2em;
-  }
-  #upload.file-selected fieldset {
-    background-image: none;
-  }
+
+.upload-picker-icons {
+  display: grid;
+  gap: 1em;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 12em;
+  position: relative;
+  z-index: 20;
+}
+
+.upload-picker-icon {
+  align-items: center;
+  background: rgba(33, 33, 33, 0.82);
+  border: 2px solid #7d7d7d;
+  border-radius: 6px;
+  color: #999;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65em;
+  min-height: 11em;
+  justify-content: center;
+  padding: 0;
+  width: 100%;
+}
+
+.upload-picker-icon svg {
+  fill: none;
+  height: 4.75em;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 6;
+  width: 5.5em;
+}
+
+.upload-picker-icon span {
+  color: #fff;
+  font-size: 1em;
+  font-weight: bold;
+}
+
+.upload-picker-icon:hover,
+.upload-picker-icon:focus {
+  border-color: #0D9CB2;
+  color: #fff;
+}
+
+#upload.file-selected fieldset {
+  background-image: none;
+}
 
 #upload.upload-mode-url fieldset {
   background-image: none;
 }
 
+#upload.upload-drag-over fieldset {
+  border-color: #0D9CB2;
+}
+
 #url_select {
   box-sizing: border-box;
-  margin-top: 4em;
+  margin-top: 2.5em;
   max-width: 28em;
   width: 90%;
+}
+
+#upload_panel_url {
+  min-height: 12em;
 }
 
 #upload.upload-ready #url_select {
@@ -253,6 +325,8 @@ input[type="button"]:focus {
   list-style: none;
   margin: 0.5em auto;
   max-width: 28em;
+  max-height: 12em;
+  overflow-y: auto;
   padding: 0;
   position: relative;
   text-align: left;
@@ -261,7 +335,25 @@ input[type="button"]:focus {
 
 .file-selection-list li {
   border-bottom: 1px solid #555;
+  display: flex;
+  gap: 0.75em;
+  justify-content: space-between;
   padding: 0.25em 0;
+}
+
+.file-selection-remove {
+  background: transparent;
+  border: 0;
+  color: #fff;
+  cursor: pointer;
+  font-size: 1.1em;
+  line-height: 1;
+  padding: 0 0.35em;
+}
+
+.file-selection-remove:hover,
+.file-selection-remove:focus {
+  color: #0D9CB2;
 }
 
 #clear_file_selection {
@@ -291,7 +383,12 @@ input[type="button"]:focus {
   text-align: center;
   font-size: 0.8em;
   color: #bbb;
-  margin: 3em auto;
+  margin: 2em auto 0;
+  max-width: 48em;
+}
+
+#copyright p {
+  margin: 0;
 }
 
 #copyright a {
@@ -314,6 +411,17 @@ input[type="button"]:focus {
   z-index: 10;
   width: 100%;
   height: 90%;
+}
+
+#option_table {
+  border-collapse: collapse;
+  margin: 0 auto;
+  max-width: 28em;
+  width: 100%;
+}
+
+#option_table td {
+  padding: 0.2em 0.35em;
 }
 
 #options tr { height: 2.7em; }
@@ -596,4 +704,71 @@ textarea[readonly="readonly"] + p + p a:focus {
   padding-left: 40px;
   padding-top: 10px;
   padding-bottom: 10px;
+}
+
+@media (max-width: 600px) {
+  #content {
+    padding: 0.75em;
+  }
+
+  h1 a {
+    height: 130px;
+    margin-bottom: 1em;
+    width: 136px;
+  }
+
+  #upload fieldset {
+    border-width: 3px;
+    padding: 0.85em;
+  }
+
+  .upload-tabs button {
+    font-size: 1em;
+    padding-left: 0.35em;
+    padding-right: 0.35em;
+  }
+
+  .upload-picker-icons {
+    gap: 0.65em;
+    min-height: 0;
+  }
+
+  .upload-picker-icon {
+    min-height: 8.5em;
+  }
+
+  .upload-picker-icon svg {
+    height: 3.75em;
+    width: 4.25em;
+  }
+
+  .upload-picker-icon span {
+    font-size: 0.9em;
+  }
+
+  #url_select {
+    margin-top: 1.5em;
+    width: 100%;
+  }
+
+  #upload_panel_url {
+    min-height: 9em;
+  }
+
+  #upload_finished,
+  #uploading,
+  .message,
+  .info,
+  .error {
+    padding-left: 0;
+  }
+
+  #option_table td:first-child {
+    white-space: nowrap;
+  }
+
+  #copyright {
+    line-height: 1.8;
+    margin-top: 1.5em;
+  }
 }

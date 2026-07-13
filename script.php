@@ -568,8 +568,12 @@ elseif (isset($_GET['init_zip_async'])) {
         }
     }
 
-    if (!isset($_POST['filenames']) || !is_array($_POST['filenames']) || count($_POST['filenames']) === 0) {
-        echo 'Error 30: The parameter filenames is required.';
+    $filenames = isset($_POST['filenames']) && is_array($_POST['filenames']) ? $_POST['filenames'] : array();
+    $filesizes = isset($_POST['filesizes']) && is_array($_POST['filesizes']) ? $_POST['filesizes'] : array();
+    $directories = isset($_POST['directories']) && is_array($_POST['directories']) ? $_POST['directories'] : array();
+    if (count($filesizes) !== count($filenames) ||
+        (count($filenames) === 0 && count($directories) === 0)) {
+        echo 'Error 30: The parameter filesizes is required.';
         exit;
     }
 
@@ -607,11 +611,13 @@ elseif (isset($_GET['init_zip_async'])) {
     }
 
     echo jirafeau_zip_async_init(
-        $_POST['filenames'],
+        $filenames,
+        $filesizes,
         isset($_POST['one_time_download']),
         $key,
         $time,
-        $ip
+        $ip,
+        $directories
     );
 }
 /* Continue an asynchronous multi-file zip upload. */
@@ -637,7 +643,14 @@ elseif (isset($_GET['end_zip_async'])) {
         || !isset($_POST['code'])) {
         echo 'Error 32';
     } else {
-        echo jirafeau_zip_async_end($_POST['ref'], $_POST['code'], $cfg['enable_crypt'], $cfg['link_name_length'], $cfg['file_hash']);
+        echo jirafeau_zip_async_end(
+            $_POST['ref'],
+            $_POST['code'],
+            $cfg['enable_crypt'],
+            $cfg['link_name_length'],
+            $cfg['file_hash'],
+            $cfg['maximal_upload_size']
+        );
     }
 }
 /* Initialize an asynchronous upload. */

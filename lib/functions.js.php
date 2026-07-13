@@ -250,6 +250,8 @@ function show_link_from_php (file_name,file_type, reference, delete_code, crypt_
     document.getElementById('uploading').style.display = 'none';
     document.getElementById('upload').style.display = 'none';
     document.getElementById('upload_finished').style.display = '';
+    if (document.getElementById('upload_more_button'))
+        document.getElementById('upload_more_button').style.display = last_upload_was_folder ? 'none' : '';
     document.title = "100% - <?php echo empty($cfg['title']) ? 'Jirafeau' : $cfg['title']; ?>";
 
     <?php template_js_download_page(); ?>
@@ -321,10 +323,13 @@ function upload_progress (e)
 }
 
 var selected_upload_files = [];
+var selected_upload_directories = [];
+var selected_upload_source = '';
+var last_upload_was_folder = false;
 
 function upload_has_selected_file()
 {
-    return selected_upload_files.length > 0;
+    return selected_upload_files.length > 0 || selected_upload_directories.length > 0;
 }
 
 function selected_files_total_size()
@@ -337,14 +342,18 @@ function selected_files_total_size()
 
 function selected_file_entry_name(file)
 {
+    if (file.jirafeauRelativePath && file.jirafeauRelativePath.length > 0)
+        return file.jirafeauRelativePath;
     return file.webkitRelativePath && file.webkitRelativePath.length > 0 ? file.webkitRelativePath : file.name;
 }
 
 function selected_files_require_zip()
 {
-    if (selected_files_require_zip())
+    if (selected_upload_directories.length > 0)
         return true;
-    if (selected_upload_files.length === 1 && selected_upload_files[0].webkitRelativePath && selected_upload_files[0].webkitRelativePath.length > 0)
+    if (selected_upload_files.length > 1)
+        return true;
+    if (selected_upload_files.length === 1 && selected_file_entry_name(selected_upload_files[0]) != selected_upload_files[0].name)
         return true;
     return false;
 }
@@ -352,6 +361,30 @@ function selected_files_require_zip()
 function file_selection_key(file)
 {
     return [selected_file_entry_name(file), file.size, file.lastModified, file.type].join(':');
+}
+
+function directories_from_files(files)
+{
+    var directories = [];
+    var seen = {};
+    for (var i = 0; i < files.length; i++)
+    {
+        var parts = selected_file_entry_name(files[i]).split('/');
+        parts.pop();
+        var path = '';
+        for (var j = 0; j < parts.length; j++)
+        {
+            if (parts[j].length === 0)
+                continue;
+            path += parts[j] + '/';
+            if (!seen[path])
+            {
+                directories.push(path);
+                seen[path] = true;
+            }
+        }
+    }
+    return directories;
 }
 
 function human_file_size(size)
@@ -368,11 +401,25 @@ function refresh_selected_files_ui()
     var summary = document.getElementById('file_selection_summary');
     var list = document.getElementById('file_selection_list');
     var clear = document.getElementById('clear_file_selection');
+    var pickers = document.querySelector('.upload-picker-icons');
+    var file_picker = document.querySelector('.upload-picker-file');
+    var folder_picker = document.querySelector('.upload-picker-folder');
+    var has_selection = upload_has_selected_file();
+    var folder_selected = has_selection && selected_upload_source === 'folder';
+    if (pickers)
+    {
+        pickers.style.display = folder_selected ? 'none' : '';
+        pickers.style.gridTemplateColumns = has_selection ? 'minmax(0, 1fr)' : '';
+    }
+    if (file_picker)
+        file_picker.style.display = folder_selected ? 'none' : '';
+    if (folder_picker)
+        folder_picker.style.display = has_selection ? 'none' : '';
     if (!summary || !list || !clear)
         return;
 
     list.innerHTML = '';
-    if (selected_upload_files.length === 0)
+    if (!upload_has_selected_file())
     {
         summary.innerHTML = '';
         clear.style.display = 'none';
@@ -380,19 +427,44 @@ function refresh_selected_files_ui()
     }
 
     summary.innerHTML = translate('SELECTED_FILES') + ': ' + selected_upload_files.length.toString()
-        + ' (' + human_file_size(selected_files_total_size()) + ')';
+        + ' (' + human_file_size(selected_files_total_size()) + ')'
+        + ' · ' + translate('SELECTED_FOLDERS') + ': ' + selected_upload_directories.length.toString();
     for (var i = 0; i < selected_upload_files.length; i++)
     {
         var item = document.createElement('li');
-        item.textContent = selected_file_entry_name(selected_upload_files[i]) + ' — ' + human_file_size(selected_upload_files[i].size);
+        var file_label = document.createElement('span');
+        file_label.textContent = selected_file_entry_name(selected_upload_files[i]) + ' — ' + human_file_size(selected_upload_files[i].size);
+        var remove_button = document.createElement('button');
+        remove_button.type = 'button';
+        remove_button.className = 'file-selection-remove';
+        remove_button.setAttribute('data-file-index', i);
+        remove_button.textContent = '×';
+        remove_button.addEventListener('click', function() {
+            remove_selected_file(parseInt(this.getAttribute('data-file-index')));
+        });
+        item.appendChild(file_label);
+        item.appendChild(remove_button);
         list.appendChild(item);
     }
     clear.style.display = '';
 }
 
+function remove_selected_file(index)
+{
+    if (index < 0 || index >= selected_upload_files.length)
+        return;
+    selected_upload_files.splice(index, 1);
+    if (!upload_has_selected_file())
+        selected_upload_source = '';
+    refresh_selected_files_ui();
+    update_upload_options_visibility();
+}
+
 function clear_selected_files()
 {
     selected_upload_files = [];
+    selected_upload_directories = [];
+    selected_upload_source = '';
     document.getElementById('file_select').value = '';
     document.getElementById('folder_select').value = '';
     refresh_selected_files_ui();
@@ -465,6 +537,8 @@ function select_upload_mode(mode)
     else
     {
         selected_upload_files = [];
+        selected_upload_directories = [];
+        selected_upload_source = '';
         document.getElementById('file_select').value = '';
         document.getElementById('folder_select').value = '';
         refresh_selected_files_ui();
@@ -479,6 +553,8 @@ function reset_upload_form()
     if (form)
         form.reset();
     selected_upload_files = [];
+    selected_upload_directories = [];
+    selected_upload_source = '';
     refresh_selected_files_ui();
 
     document.getElementById('upload_finished').style.display = 'none';
@@ -513,11 +589,22 @@ function hide_upload_options_if_empty()
     update_upload_options_visibility();
 }
 
-function control_selected_file_size(max_size, error_str, input_id)
+function add_files_to_selection(files, max_size, error_str, source, replace_selection, directories)
 {
-    var input = document.getElementById(input_id || 'file_select');
-    var files = input.files;
-    var selected_files = selected_upload_files.slice();
+    source = source || 'file';
+
+    if (upload_has_selected_file()
+        && (selected_upload_source === 'folder' || source === 'folder'))
+    {
+        pop_failure(translate('ONLY_ONE_FOLDER'));
+        return false;
+    }
+
+    replace_selection = replace_selection || source === 'folder';
+    var selected_files = replace_selection ? [] : selected_upload_files.slice();
+    var selected_directories = replace_selection ? [] : selected_upload_directories.slice();
+    if (source === 'folder')
+        selected_directories = directories || directories_from_files(files);
     var selected_keys = {};
     for (var i = 0; i < selected_files.length; i++)
         selected_keys[file_selection_key(selected_files[i])] = true;
@@ -539,17 +626,218 @@ function control_selected_file_size(max_size, error_str, input_id)
     if (max_size > 0 && selected_size > max_size * 1024 * 1024)
     {
         pop_failure(error_str);
-        input.value = '';
         refresh_selected_files_ui();
         update_upload_options_visibility();
+        return false;
     }
     else
     {
         selected_upload_files = selected_files;
-        input.value = '';
+        selected_upload_directories = selected_directories;
+        selected_upload_source = source;
         refresh_selected_files_ui();
         show_upload_options();
+        return true;
     }
+}
+
+function collect_directory_handle_files(directory_handle, path)
+{
+    var directory_path = path + directory_handle.name + '/';
+    var result = { files: [], directories: [directory_path] };
+    return (async function() {
+        for await (var child of directory_handle.values())
+        {
+            if (child.kind === 'file')
+            {
+                var file = await child.getFile();
+                file.jirafeauRelativePath = directory_path + file.name;
+                result.files.push(file);
+            }
+            else if (child.kind === 'directory')
+            {
+                var child_result = await collect_directory_handle_files(child, directory_path);
+                result.files = result.files.concat(child_result.files);
+                result.directories = result.directories.concat(child_result.directories);
+            }
+        }
+        return result;
+    })();
+}
+
+function select_upload_folder(max_size, error_str)
+{
+    if (upload_has_selected_file())
+    {
+        pop_failure(translate('ONLY_ONE_FOLDER'));
+        return;
+    }
+    if (!window.showDirectoryPicker)
+    {
+        document.getElementById('folder_select').click();
+        return;
+    }
+
+    window.showDirectoryPicker().then(function(directory_handle) {
+        return collect_directory_handle_files(directory_handle, '');
+    }).then(function(result) {
+        add_files_to_selection(result.files, max_size, error_str, 'folder', true, result.directories);
+    }).catch(function(error) {
+        if (error && error.name === 'AbortError')
+            return;
+        pop_failure('Error: cannot read selected folder: ' + error);
+    });
+}
+
+function control_selected_file_size(max_size, error_str, input_id)
+{
+    var input = document.getElementById(input_id || 'file_select');
+    var source = (input_id === 'folder_select') ? 'folder' : 'file';
+    if (source === 'folder' && input.webkitEntries && input.webkitEntries.length > 0)
+    {
+        var entry_promises = Array.prototype.slice.call(input.webkitEntries).map(function(entry) {
+            return collect_drag_entry_files(entry, '');
+        });
+        Promise.all(entry_promises).then(function(entry_groups) {
+            var result = { files: [], directories: [] };
+            for (var i = 0; i < entry_groups.length; i++)
+            {
+                result.files = result.files.concat(entry_groups[i].files);
+                result.directories = result.directories.concat(entry_groups[i].directories);
+            }
+            add_files_to_selection(result.files, max_size, error_str, 'folder', true, result.directories);
+        }).catch(function(error) {
+            pop_failure('Error: cannot read selected folder: ' + error);
+        }).then(function() {
+            input.value = '';
+        });
+        return;
+    }
+    add_files_to_selection(input.files, max_size, error_str, source, source === 'folder');
+    input.value = '';
+}
+
+function upload_drag_over(event)
+{
+    if (upload_current_mode() !== 'file')
+        return;
+    event.preventDefault();
+    if (selected_upload_source === 'folder' && upload_has_selected_file())
+        return;
+    document.getElementById('upload').classList.add('upload-drag-over');
+}
+
+function upload_drag_leave(event)
+{
+    if (upload_current_mode() !== 'file')
+        return;
+    event.preventDefault();
+    document.getElementById('upload').classList.remove('upload-drag-over');
+}
+
+function read_all_drag_directory_entries(reader)
+{
+    return new Promise(function(resolve, reject) {
+        var entries = [];
+        var read_batch = function() {
+            reader.readEntries(function(batch) {
+                if (batch.length === 0) {
+                    resolve(entries);
+                    return;
+                }
+                entries = entries.concat(Array.prototype.slice.call(batch));
+                read_batch();
+            }, reject);
+        };
+        read_batch();
+    });
+}
+
+function collect_drag_entry_files(entry, path)
+{
+    return new Promise(function(resolve, reject) {
+        if (entry.isFile) {
+            entry.file(function(file) {
+                file.jirafeauRelativePath = path + file.name;
+                resolve({ files: [file], directories: [] });
+            }, reject);
+            return;
+        }
+
+        if (entry.isDirectory) {
+            var directory_path = path + entry.name + '/';
+            read_all_drag_directory_entries(entry.createReader()).then(function(entries) {
+                return Promise.all(entries.map(function(child) {
+                    return collect_drag_entry_files(child, directory_path);
+                }));
+            }).then(function(file_groups) {
+                var result = { files: [], directories: [directory_path] };
+                for (var i = 0; i < file_groups.length; i++)
+                {
+                    result.files = result.files.concat(file_groups[i].files);
+                    result.directories = result.directories.concat(file_groups[i].directories);
+                }
+                resolve(result);
+            }).catch(reject);
+            return;
+        }
+
+        resolve({ files: [], directories: [] });
+    });
+}
+
+function upload_drop_files(event, max_size, error_str)
+{
+    if (upload_current_mode() !== 'file')
+        return;
+    event.preventDefault();
+    document.getElementById('upload').classList.remove('upload-drag-over');
+    if (!event.dataTransfer)
+        return;
+    if (selected_upload_source === 'folder' && upload_has_selected_file())
+    {
+        pop_failure(translate('ONLY_ONE_FOLDER'));
+        return;
+    }
+
+    if (event.dataTransfer.items && event.dataTransfer.items.length > 0 && event.dataTransfer.items[0].webkitGetAsEntry)
+    {
+        var entry_promises = [];
+        var directory_count = 0;
+        var entry_count = 0;
+        for (var i = 0; i < event.dataTransfer.items.length; i++)
+        {
+            var entry = event.dataTransfer.items[i].webkitGetAsEntry();
+            if (entry)
+            {
+                entry_count++;
+                if (entry.isDirectory)
+                    directory_count++;
+                entry_promises.push(collect_drag_entry_files(entry, ''));
+            }
+        }
+        if (directory_count > 1 || (directory_count === 1 && entry_count > 1))
+        {
+            pop_failure(translate('ONLY_ONE_FOLDER'));
+            return;
+        }
+        Promise.all(entry_promises).then(function(file_groups) {
+            var result = { files: [], directories: [] };
+            for (var i = 0; i < file_groups.length; i++)
+            {
+                result.files = result.files.concat(file_groups[i].files);
+                result.directories = result.directories.concat(file_groups[i].directories);
+            }
+            if (result.files.length > 0 || result.directories.length > 0)
+                add_files_to_selection(result.files, max_size, error_str, directory_count === 1 ? 'folder' : 'file', directory_count === 1, result.directories);
+        }).catch(function(error) {
+            pop_failure('Error: cannot read dropped folder: ' + error);
+        });
+        return;
+    }
+
+    if (event.dataTransfer.files && event.dataTransfer.files.length > 0)
+        add_files_to_selection(event.dataTransfer.files, max_size, error_str, 'file', false);
 }
 
 function control_remote_url_field()
@@ -696,6 +984,7 @@ function classic_upload (file, time, password, one_time)
 }
 
 var zip_async_files;
+var zip_async_directories;
 var zip_async_ref = '';
 var zip_async_max_size = 0;
 var zip_async_time;
@@ -705,16 +994,20 @@ var zip_async_uploaded = 0;
 var zip_async_total_size = 0;
 var zip_async_last_code;
 var zip_async_transfering = 0;
+var zip_async_retry_count = 0;
+var zip_async_max_retries = 5;
 
-function zip_upload (max_size, files, time, password, one_time)
+function zip_upload (max_size, files, directories, time, password, one_time)
 {
     zip_async_files = files;
+    zip_async_directories = directories || [];
     zip_async_ref = '';
     zip_async_max_size = max_size;
     zip_async_time = time;
     zip_async_file_index = 0;
     zip_async_file_offset = 0;
     zip_async_uploaded = 0;
+    zip_async_retry_count = 0;
     zip_async_total_size = 0;
     for (var i = 0; i < files.length; i++)
         zip_async_total_size += files[i].size;
@@ -739,7 +1032,12 @@ function zip_upload (max_size, files, time, password, one_time)
 
     var form = new FormData();
     for (var i = 0; i < files.length; i++)
+    {
         form.append ("filenames[]", selected_file_entry_name(files[i]));
+        form.append ("filesizes[]", files[i].size);
+    }
+    for (var i = 0; i < zip_async_directories.length; i++)
+        form.append ("directories[]", zip_async_directories[i]);
     if (time)
         form.append ("time", time);
     if (password)
@@ -802,9 +1100,15 @@ function zip_async_push (code)
             if (req.status == 200)
             {
                 var response_text = req.responseText;
-                if (response_text === "Error 23" || response_text === "Error 31")
+                if (response_text === "Error 23")
                 {
-                    zip_async_max_size = Math.max(1, zip_async_max_size - 500);
+                    if (zip_async_retry_count >= zip_async_max_retries)
+                    {
+                        pop_failure ("<?php echo t("ERR_OCC"); ?>");
+                        return;
+                    }
+                    zip_async_retry_count++;
+                    zip_async_max_size = Math.max(1, parseInt (zip_async_max_size * 0.5));
                     zip_async_push (zip_async_last_code);
                     return;
                 }
@@ -812,6 +1116,7 @@ function zip_async_push (code)
                 if (res === null)
                     return;
 
+                zip_async_retry_count = 0;
                 zip_async_uploaded += zip_async_transfering - zip_async_file_offset;
                 zip_async_file_offset = zip_async_transfering;
                 zip_async_push (res[0]);
@@ -819,6 +1124,12 @@ function zip_async_push (code)
             }
             else
             {
+                if (zip_async_retry_count >= zip_async_max_retries)
+                {
+                    pop_failure ("<?php echo t("ERR_OCC"); ?>");
+                    return;
+                }
+                zip_async_retry_count++;
                 zip_async_max_size = Math.max(1, parseInt (zip_async_max_size * 0.5));
                 zip_async_push (zip_async_last_code);
                 return;
@@ -1129,6 +1440,7 @@ function upload (max_chunk_size)
 
     if (mode === 'url')
     {
+        last_upload_was_folder = false;
         if (!has_remote_url)
         {
             pop_failure ('Paste a remote URL.');
@@ -1149,11 +1461,13 @@ function upload (max_chunk_size)
         return;
     }
 
-    if (selected_upload_files.length > 1)
+    if (selected_files_require_zip())
     {
+        last_upload_was_folder = selected_upload_source === 'folder';
         zip_upload (
             max_chunk_size,
             selected_upload_files,
+            selected_upload_directories,
             document.getElementById('select_time').value,
             document.getElementById('input_key').value,
             one_time
@@ -1163,6 +1477,7 @@ function upload (max_chunk_size)
 
     if (check_html5_file_api ())
     {
+        last_upload_was_folder = false;
         async_upload_start (
             max_chunk_size,
             selected_upload_files[0],
@@ -1173,6 +1488,7 @@ function upload (max_chunk_size)
     }
     else
     {
+        last_upload_was_folder = false;
         classic_upload (
             selected_upload_files[0],
             document.getElementById('select_time').value,
