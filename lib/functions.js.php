@@ -552,10 +552,6 @@ function classic_upload (file, time, password, one_time)
 
 function remote_url_import (url, time, password, one_time)
 {
-    // The browser cannot observe server-side download progress, so show an indeterminate transfer.
-    upload_time_estimation_init(0);
-    show_upload_progression('', '', '');
-
     var req = new XMLHttpRequest ();
     req.addEventListener ("error", XHRErrorHandler, false);
     req.addEventListener ("abort", XHRErrorHandler, false);
@@ -589,6 +585,8 @@ function remote_url_import (url, time, password, one_time)
             var file_name = res.length > 3 ? decodeURIComponent(res[3]) : 'remote-file';
             var file_type = res.length > 4 ? decodeURIComponent(res[4]) : '';
             show_link_from_php (file_name, file_type, res[0], res[1], res[2], expiryDate);
+            document.getElementById('upload_finished_status').textContent = translate('REMOTE_IMPORT_PENDING');
+            remote_url_import_run(res[0], res[5]);
         }
         else
         {
@@ -605,6 +603,28 @@ function remote_url_import (url, time, password, one_time)
         form.append ("key", password);
     if (one_time)
         form.append ("one_time_download", '1');
+    req.send (form);
+}
+
+function remote_url_import_run(reference, code)
+{
+    var req = new XMLHttpRequest ();
+    req.onload = function ()
+    {
+        var status = document.getElementById('upload_finished_status');
+        if (req.status === 200 && req.responseText.trim() === 'OK')
+            status.textContent = translate('REMOTE_IMPORT_READY');
+        else
+            status.textContent = translate('REMOTE_IMPORT_FAILED') + ': ' + req.responseText;
+    }
+    req.addEventListener ('error', function () {
+        document.getElementById('upload_finished_status').textContent = translate('REMOTE_IMPORT_CONTINUES');
+    }, false);
+    req.open ('POST', 'script.php?run_import_url', true);
+
+    var form = new FormData();
+    form.append ('ref', reference);
+    form.append ('code', code);
     req.send (form);
 }
 

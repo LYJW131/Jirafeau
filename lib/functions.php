@@ -762,6 +762,259 @@ function jirafeau_download_remote_url($url, $max_file_size)
     return array('error' => array('has_error' => true, 'why' => 'Remote URL has too many redirects.'));
 }
 
+function jirafeau_remote_import_path($link)
+{
+    return VAR_ASYNC . s2p($link) . $link . '_remote';
+}
+
+function jirafeau_remote_import_lock_path($link)
+{
+    return VAR_ASYNC . s2p($link) . $link . '_remote.lock';
+}
+
+function jirafeau_get_remote_import($link)
+{
+    $path = jirafeau_remote_import_path($link);
+    if (!file_exists($path)) {
+        return array();
+    }
+
+    $contents = file_get_contents($path);
+    if ($contents === false) {
+        return array();
+    }
+    $state = json_decode($contents, true);
+    return is_array($state) ? $state : array();
+}
+
+function jirafeau_write_remote_import($state)
+{
+    $path = jirafeau_remote_import_path($state['link']);
+    $dir = dirname($path);
+    if (!file_exists($dir) && !@mkdir($dir, 0755, true)) {
+        return false;
+    }
+
+    $json = json_encode($state);
+    $tmp = tempnam($dir, $state['link'] . '_remote_');
+    if ($json === false || $tmp === false || file_put_contents($tmp, $json) === false) {
+        if ($tmp !== false && file_exists($tmp)) {
+            unlink($tmp);
+        }
+        return false;
+    }
+    if (!rename($tmp, $path)) {
+        unlink($tmp);
+        return false;
+    }
+    return true;
+}
+
+function jirafeau_remote_import_lock($link)
+{
+    $path = jirafeau_remote_import_lock_path($link);
+    $dir = dirname($path);
+    if (!file_exists($dir) && !@mkdir($dir, 0755, true)) {
+        return false;
+    }
+    $handle = fopen($path, 'c');
+    if ($handle === false || !flock($handle, LOCK_EX)) {
+        if ($handle !== false) {
+            fclose($handle);
+        }
+        return false;
+    }
+    return $handle;
+}
+
+function jirafeau_remote_import_unlock($handle)
+{
+    if ($handle !== false) {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+    }
+}
+
+function jirafeau_cleanup_remote_import($link)
+{
+    $paths = array(jirafeau_remote_import_path($link), jirafeau_remote_import_lock_path($link));
+    foreach ($paths as $path) {
+        if (file_exists($path)) {
+            @unlink($path);
+        }
+    }
+    $dir = dirname(jirafeau_remote_import_path($link));
+    while (is_dir($dir) && basename($dir) !== basename(VAR_ASYNC)) {
+        if (!@rmdir($dir)) {
+            break;
+        }
+        $dir = dirname($dir);
+    }
+}
+
+function jirafeau_delete_remote_import($link)
+{
+    $handle = jirafeau_remote_import_lock($link);
+    $path = jirafeau_remote_import_path($link);
+    if (file_exists($path)) {
+        unlink($path);
+    }
+    jirafeau_remote_import_unlock($handle);
+    jirafeau_cleanup_remote_import($link);
+}
+
+function jirafeau_remote_import_reference($link_name_length)
+{
+    $link_name_length = max(1, intval($link_name_length));
+    do {
+        $reference = substr(base_16_to_64(bin2hex(random_bytes(16))), 0, $link_name_length);
+    } while (file_exists(VAR_LINKS . s2p($reference) . $reference)
+        || file_exists(jirafeau_remote_import_path($reference)));
+    return $reference;
+}
+
+function jirafeau_init_remote_import($url, $one_time_download, $key, $time, $ip, $crypt, $link_name_length)
+{
+    $url = trim($url);
+    $parts = parse_url($url);
+    if ($parts === false || empty($parts['scheme']) || empty($parts['host'])) {
+        return array('error' => array('has_error' => true, 'why' => 'Remote URL is invalid.'));
+    }
+    if (!in_array(strtolower($parts['scheme']), array('http', 'https'), true)) {
+        return array('error' => array('has_error' => true, 'why' => 'Only http and https URLs are allowed.'));
+    }
+    if (!empty($parts['user']) || !empty($parts['pass'])) {
+        return array('error' => array('has_error' => true, 'why' => 'URLs with embedded credentials are not allowed.'));
+    }
+
+    $link = jirafeau_remote_import_reference($link_name_length);
+    $delete_link = jirafeau_gen_random(5);
+    $job_code = bin2hex(random_bytes(16));
+    $crypt_key = '';
+    if ($crypt && extension_loaded('sodium')) {
+        $crypt_key = bin2hex(random_bytes(SODIUM_CRYPTO_STREAM_XCHACHA20_KEYBYTES / 2));
+    }
+    $name = jirafeau_remote_filename_from_headers(array(), $url);
+    $state = array(
+        'status' => 'pending',
+        'url' => $url,
+        'link' => $link,
+        'delete_link' => $delete_link,
+        'job_code' => $job_code,
+        'file_name' => $name,
+        'key' => empty($key) ? '' : '[SHA256]' . hash('sha256', $key),
+        'time' => $time,
+        'onetime' => $one_time_download,
+        'ip' => $ip,
+        'crypt' => $crypt,
+        'crypt_key' => $crypt_key,
+        'last_edited' => time(),
+        'error' => ''
+    );
+    if (!jirafeau_write_remote_import($state)) {
+        return array('error' => array('has_error' => true, 'why' => 'Cannot create the remote import task.'));
+    }
+
+    return array(
+        'error' => array('has_error' => false, 'why' => ''),
+        'link' => $link,
+        'delete_link' => $delete_link,
+        'crypt_key' => $crypt_key,
+        'file_name' => $name,
+        'mime_type' => '',
+        'job_code' => $job_code
+    );
+}
+
+function jirafeau_run_remote_import($link, $job_code, $file_hash_method, $max_file_size)
+{
+    if (empty(jirafeau_get_remote_import($link))) {
+        return array('error' => array('has_error' => true, 'why' => 'Remote import task is invalid.'));
+    }
+    $lock = jirafeau_remote_import_lock($link);
+    if ($lock === false) {
+        return array('error' => array('has_error' => true, 'why' => 'Cannot lock the remote import task.'));
+    }
+    $state = jirafeau_get_remote_import($link);
+    if (empty($state) || empty($state['job_code']) || !hash_equals($state['job_code'], $job_code)) {
+        jirafeau_remote_import_unlock($lock);
+        return array('error' => array('has_error' => true, 'why' => 'Remote import task is invalid.'));
+    }
+    if ($state['status'] !== 'pending') {
+        jirafeau_remote_import_unlock($lock);
+        return array('error' => array('has_error' => false, 'why' => ''));
+    }
+    $state['status'] = 'running';
+    $state['last_edited'] = time();
+    jirafeau_write_remote_import($state);
+    jirafeau_remote_import_unlock($lock);
+
+    @set_time_limit(0);
+    ignore_user_abort(true);
+    $remote_file = jirafeau_download_remote_url($state['url'], $max_file_size);
+
+    $lock = jirafeau_remote_import_lock($link);
+    if ($lock === false) {
+        if (!empty($remote_file['tmp_name']) && file_exists($remote_file['tmp_name'])) {
+            unlink($remote_file['tmp_name']);
+        }
+        return array('error' => array('has_error' => true, 'why' => 'Cannot lock the remote import task.'));
+    }
+    $current_state = jirafeau_get_remote_import($link);
+    if (empty($current_state)) {
+        if (!empty($remote_file['tmp_name']) && file_exists($remote_file['tmp_name'])) {
+            unlink($remote_file['tmp_name']);
+        }
+        jirafeau_remote_import_unlock($lock);
+        jirafeau_cleanup_remote_import($link);
+        return array('error' => array('has_error' => false, 'why' => ''));
+    }
+    if (empty($remote_file) || $remote_file['error']['has_error']) {
+        $current_state['status'] = 'failed';
+        $current_state['error'] = empty($remote_file) ? 'Remote download did not return a file.' : $remote_file['error']['why'];
+        $current_state['last_edited'] = time();
+        jirafeau_write_remote_import($current_state);
+        jirafeau_remote_import_unlock($lock);
+        return array('error' => array('has_error' => true, 'why' => $current_state['error']));
+    }
+
+    $res = jirafeau_add_file(
+        $remote_file,
+        $current_state['onetime'],
+        $current_state['key'],
+        $current_state['time'],
+        $current_state['ip'],
+        $current_state['crypt'],
+        strlen($link),
+        $file_hash_method,
+        'move',
+        true,
+        $current_state['crypt_key'],
+        $link,
+        $current_state['delete_link']
+    );
+    if (empty($res) || $res['error']['has_error']) {
+        if (file_exists($remote_file['tmp_name'])) {
+            unlink($remote_file['tmp_name']);
+        }
+        $current_state['status'] = 'failed';
+        $current_state['error'] = empty($res) ? 'Remote import failed.' : $res['error']['why'];
+        $current_state['last_edited'] = time();
+        jirafeau_write_remote_import($current_state);
+    } else {
+        $state_path = jirafeau_remote_import_path($link);
+        if (file_exists($state_path)) {
+            unlink($state_path);
+        }
+    }
+    $completed = !empty($res) && !$res['error']['has_error'];
+    jirafeau_remote_import_unlock($lock);
+    if ($completed) {
+        jirafeau_cleanup_remote_import($link);
+    }
+    return $res;
+}
+
 function jirafeau_import_url($url, $one_time_download, $key, $time, $ip, $crypt, $link_name_length, $file_hash_method, $max_file_size)
 {
     $remote_file = jirafeau_download_remote_url($url, $max_file_size);
@@ -808,16 +1061,15 @@ function jirafeau_import_url($url, $one_time_download, $key, $time, $ip, $crypt,
  * @param string $file_path
  * @return array [bool, string]
  */
-function jirafeau_handle_add_file_encryption($crypt_module_enabled, $file_path)
+function jirafeau_handle_add_file_encryption($crypt_module_enabled, $file_path, $crypt_key = '')
 {
     /* Crypt file if option is enabled. */
     $crypted = false;
-    $crypt_key = '';
     if ($crypt_module_enabled == true && !(extension_loaded('sodium') == true)) {
         error_log("PHP extension sodium not loaded, won't encrypt in Jirafeau");
     }
     if ($crypt_module_enabled == true && extension_loaded('sodium') == true) {
-        $crypt_key = jirafeau_encrypt_file($file_path, $file_path.'.crypt');
+        $crypt_key = jirafeau_encrypt_file($file_path, $file_path.'.crypt', $crypt_key);
         if (strlen($crypt_key) > 0) {
             if (rename($file_path.'.crypt', $file_path) === true) {
                 $crypted = true;
@@ -838,12 +1090,13 @@ function jirafeau_handle_add_file_encryption($crypt_module_enabled, $file_path)
  * @param $crypt boolean asking to crypt or not
  * @param $link_name_length size of the link name
  * @param $is_upload, determines if the file is uploaded, linked from a local path, or moved from a local temporary path
+ * @param $key_is_hashed, whether $key already contains Jirafeau's stored password hash
  * @return array  an array containing some information
  *   'error' => information on possible errors
  *   'link' => the link name of the uploaded file
  *   'delete_link' => the link code to delete file
  */
-function jirafeau_add_file($file, $one_time_download, $key, $time, $ip, $crypt, $link_name_length, $file_hash_method, $is_upload = true)
+function jirafeau_add_file($file, $one_time_download, $key, $time, $ip, $crypt, $link_name_length, $file_hash_method, $is_upload = true, $key_is_hashed = false, $requested_crypt_key = '', $requested_link = '', $requested_delete_link = '')
 {
     // TODO needs to be adapted
     if ($is_upload === 'move') {
@@ -857,7 +1110,7 @@ function jirafeau_add_file($file, $one_time_download, $key, $time, $ip, $crypt, 
 
     $crypted = false;
     $crypt_key = '';
-    list($crypted, $crypt_key) = jirafeau_handle_add_file_encryption($crypt, $file['tmp_name']);
+    list($crypted, $crypt_key) = jirafeau_handle_add_file_encryption($crypt, $file['tmp_name'], $requested_crypt_key);
 
     /* file information */
     $hash = jirafeau_hash_file($file_hash_method, $file['tmp_name']);
@@ -896,12 +1149,12 @@ function jirafeau_add_file($file, $one_time_download, $key, $time, $ip, $crypt, 
     fclose($handle);
 
     /* Create delete code. */
-    $delete_link_code = jirafeau_gen_random(5);
+    $delete_link_code = empty($requested_delete_link) ? jirafeau_gen_random(5) : $requested_delete_link;
 
     /* hash password or empty. */
     $password = '';
     if (!empty($key)) {
-        $password = '[SHA256]' . hash('sha256', $key);
+        $password = $key_is_hashed ? $key : '[SHA256]' . hash('sha256', $key);
     }
 
     /* create link file */
@@ -914,7 +1167,7 @@ function jirafeau_add_file($file, $one_time_download, $key, $time, $ip, $crypt, 
             NL . $ip . NL. $delete_link_code . NL . ($crypted ? 'C2' : 'O')
     );
     fclose($handle);
-    $hash_link = substr(base_16_to_64(md5_file($link_tmp_name)), 0, $link_name_length);
+    $hash_link = empty($requested_link) ? substr(base_16_to_64(md5_file($link_tmp_name)), 0, $link_name_length) : $requested_link;
     $l = s2p("$hash_link");
     if (!@mkdir(VAR_LINKS . $l, 0755, true) ||
         !rename($link_tmp_name, VAR_LINKS . $l . $hash_link)) {
@@ -1254,6 +1507,18 @@ function jirafeau_admin_clean_async()
                 /* Push new found directory. */
                 $stack[] = $d . $node . '/';
             } elseif (is_file($d . $node)) {
+                if (substr($node, -5) === '.lock') {
+                    continue;
+                }
+                if (substr($node, -7) === '_remote') {
+                    $link = substr($node, 0, -7);
+                    $state = jirafeau_get_remote_import($link);
+                    if (!empty($state) && time() - $state['last_edited'] > 3600) {
+                        jirafeau_delete_remote_import($link);
+                        $count++;
+                    }
+                    continue;
+                }
                 /* Read async information. */
                 $a = jirafeau_get_async_ref(basename($node));
                 if (!count($a)) {
@@ -1642,7 +1907,7 @@ function jirafeau_crypt_create_iv($base, $size)
  * @param $fp_dst file path to the file to write crypted file (must not be the same).
  * @return key used to encrypt the file
  */
-function jirafeau_encrypt_file($fp_src, $fp_dst)
+function jirafeau_encrypt_file($fp_src, $fp_dst, $crypt_key = '')
 {
     $fs = filesize($fp_src);
     if ($fs === false || $fs == 0 || extension_loaded('sodium') == false || $fp_src == $fp_dst) {
@@ -1650,7 +1915,9 @@ function jirafeau_encrypt_file($fp_src, $fp_dst)
     }
 
     /* Generate key. */
-    $crypt_key = bin2hex(random_bytes(SODIUM_CRYPTO_STREAM_XCHACHA20_KEYBYTES / 2));
+    if ($crypt_key === '') {
+        $crypt_key = bin2hex(random_bytes(SODIUM_CRYPTO_STREAM_XCHACHA20_KEYBYTES / 2));
+    }
     /* Init module. */
     [$crypt_state, $crypt_header] = sodium_crypto_secretstream_xchacha20poly1305_init_push($crypt_key);
     /* Crypt file. */
@@ -2150,7 +2417,7 @@ function jirafeau_create_upload_finished_box($preview = true, $download_pass = n
     ?>
 
     <div id="upload_finished">
-    <p><?php echo t('FILE_UP') ?></p>
+    <p id="upload_finished_status"><?php echo t('FILE_UP') ?></p>
 
     <div id="upload_finished_download_page">
     <p>

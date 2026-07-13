@@ -194,16 +194,14 @@ if (isset($_FILES['file']) && is_writable(VAR_FILES)
         $ip = "";
     }
 
-    $res = jirafeau_import_url(
+    $res = jirafeau_init_remote_import(
         $_POST['url'],
         isset($_POST['one_time_download']),
         $key,
         $time,
         $ip,
         $cfg['enable_crypt'],
-        $cfg['link_name_length'],
-        $cfg['file_hash'],
-        $cfg['maximal_upload_size']
+        $cfg['link_name_length']
     );
 
     if (empty($res) || $res['error']['has_error']) {
@@ -224,6 +222,30 @@ if (isset($_FILES['file']) && is_writable(VAR_FILES)
     echo rawurlencode($res['file_name']);
     echo NL;
     echo rawurlencode($res['mime_type']);
+    /* Print the capability used to start the remote import. */
+    echo NL;
+    echo $res['job_code'];
+} elseif (isset($_GET['run_import_url'])) {
+    if (empty($_POST['ref']) || empty($_POST['code'])) {
+        echo 'Error 29: The remote import task is required.';
+        exit;
+    }
+    if (!preg_match('/^[0-9a-zA-Z_-]+$/', $_POST['ref']) || !preg_match('/^[0-9a-f]+$/', $_POST['code'])) {
+        echo 'Error 29: The remote import task is invalid.';
+        exit;
+    }
+
+    $res = jirafeau_run_remote_import(
+        $_POST['ref'],
+        $_POST['code'],
+        $cfg['file_hash'],
+        $cfg['maximal_upload_size']
+    );
+    if (empty($res) || $res['error']['has_error']) {
+        echo 'Error 28: ' . $res['error']['why'];
+        exit;
+    }
+    echo 'OK';
 } elseif (isset($_GET['h'])) {
     $link_name = $_GET['h'];
     $key = '';

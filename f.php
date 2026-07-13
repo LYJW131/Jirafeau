@@ -43,6 +43,59 @@ if (!preg_match('/[0-9a-zA-Z_-]+$/', $link_name)) {
     exit;
 }
 
+$remote_import = jirafeau_get_remote_import($link_name);
+if (!empty($remote_import)) {
+    $remote_import_text = function ($id, $fallback) {
+        $translated = t($id);
+        return $translated === 'FIX ME' ? $fallback : $translated;
+    };
+    $pending_delete_code = '';
+    if (isset($_GET['d']) && $_GET['d'] !== '' && $_GET['d'] !== '1') {
+        $pending_delete_code = $_GET['d'];
+    }
+
+    if ($remote_import['time'] != JIRAFEAU_INFINITY && time() > $remote_import['time']) {
+        jirafeau_delete_remote_import($link_name);
+        require(JIRAFEAU_ROOT.'lib/template/header.php');
+        echo '<div class="error"><p>' . t('FILE_EXPIRED') . ' ' . t('FILE_DELETED') . '</p></div>';
+        require(JIRAFEAU_ROOT.'lib/template/footer.php');
+        exit;
+    }
+
+    if ($pending_delete_code !== '' && hash_equals($remote_import['delete_link'], $pending_delete_code)) {
+        require(JIRAFEAU_ROOT.'lib/template/header.php');
+        if (isset($_POST['do_delete'])) {
+            jirafeau_delete_remote_import($link_name);
+            echo '<div class="message"><p>' . t('FILE_DELETED') . '</p></div>';
+        } else {
+            echo '<div><form action="f.php?h=' . rawurlencode($link_name) . '&amp;d=' . rawurlencode($pending_delete_code) .
+                '" method="post" class="form login"><input type="hidden" name="do_delete" value="1" />' .
+                '<fieldset><legend>' . t('CONFIRM_DEL') . '</legend><table><tr><td>' . t('GONNA_DEL') .
+                ' "' . jirafeau_escape($remote_import['file_name']) . '".</td></tr><tr><td>' .
+                '<input type="submit" value="' . t('DELETE') . '" /></td></tr></table></fieldset></form></div>';
+        }
+        require(JIRAFEAU_ROOT.'lib/template/footer.php');
+        exit;
+    }
+
+    if ($remote_import['status'] !== 'failed') {
+        http_response_code(202);
+        header('Retry-After: 3');
+        header('Cache-Control: no-store');
+    }
+    require(JIRAFEAU_ROOT.'lib/template/header.php');
+    if ($remote_import['status'] === 'failed') {
+        echo '<div class="error"><p>' . $remote_import_text('REMOTE_IMPORT_FAILED', 'The remote import failed.') .
+            ': ' . jirafeau_escape($remote_import['error']) . '</p></div>';
+    } else {
+        echo '<div class="message"><p>' .
+            $remote_import_text('REMOTE_IMPORT_PENDING', 'Share link created. The remote file is being prepared.') .
+            '</p></div><script type="text/javascript">setTimeout(function () { window.location.reload(); }, 3000);</script>';
+    }
+    require(JIRAFEAU_ROOT.'lib/template/footer.php');
+    exit;
+}
+
 $link = jirafeau_get_link($link_name);
 if (count($link) == 0) {
     require(JIRAFEAU_ROOT.'lib/template/header.php');
