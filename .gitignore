@@ -1,4 +1,5 @@
 lib/config.local.php
+.env
 lib/tos.local.txt
 media/custom/
 media/dark-custom/
@@ -13,4 +14,5 @@ composer.phar
 !.gitlab-ci.yml
 !.gitignore
 !.dockerignore
+!.env.example
 !.htaccess.sample

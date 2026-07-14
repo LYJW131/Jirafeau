@@ -184,6 +184,7 @@ function run_setup(&$cfg)
     env_2_cfg_string($cfg, 'file_hash');
     env_2_cfg_bool($cfg, 'preview');
     env_2_cfg_string($cfg, 'title', false);
+    env_2_cfg_string($cfg, 'logo');
     env_2_cfg_string($cfg, 'organisation');
     env_2_cfg_string($cfg, 'lang');
     env_2_cfg_string($cfg, 'contactperson');

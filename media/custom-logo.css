@@ -1,0 +1,26 @@
+h1.custom-logo {
+  background: none;
+  box-sizing: border-box;
+  height: auto;
+  padding-top: 0;
+}
+
+h1.custom-logo a {
+  background: none;
+  border: 0;
+  display: block;
+  height: auto;
+  left: auto;
+  margin: 0 auto 1.5em;
+  text-indent: 0;
+  width: auto;
+}
+
+h1.custom-logo img {
+  display: block;
+  height: auto;
+  margin: 0 auto;
+  max-height: 160px;
+  max-width: 100%;
+  width: auto;
+}

@@ -24,9 +24,14 @@ docker build -t your/jirafeau:latest .
 
 You can use the `docker-compose.yaml` from [here](../docker-compose.yaml)
 
+Copy `.env.example` to `.env` and set the `JIRAFEAU_TITLE`, `JIRAFEAU_LOGO`,
+`JIRAFEAU_LANG`, `JIRAFEAU_STYLE` and `JIRAFEAU_DARK_STYLE` values to customize
+the page branding when the container starts.
+
 ### Run Container
 
 ```sh
+cp .env.example .env
 docker compose up -d
 ```
 
@@ -87,6 +92,7 @@ Available options:
 - `FILE_HASH`: can be set to `md5`, `partial_md5` or `random` (default).
 - `PREVIEW`: set to 1 or 0 to enable or disable preview.
 - `TITLE`: set Jirafeau instance title.
+- `LOGO`: set a custom page logo URL or path (for example `/branding/logo.png`).
 - `ORGANISATION`: set organisation (in ToS).
 - `CONTACTPERSON`: set contact person (in ToS).
 - `STYLE`: apply a specific style from the media folder.

@@ -65,6 +65,12 @@ $cfg['contactperson'] = '';
  */
 $cfg['title'] = '';
 
+/* URL or path of a custom logo displayed in the page header.
+ * Leave empty to use the logo provided by the selected theme.
+ * Example: 'media/custom/logo.png'
+ */
+$cfg['logo'] = '';
+
 /* Propose a preview link if file type is previewable
  */
 $cfg['preview'] = true;

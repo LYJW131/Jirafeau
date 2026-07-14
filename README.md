@@ -79,6 +79,7 @@ Installation steps:
   - All optional parameters may be set in `lib/config.local.php`, take a look at `lib/config.original.php` to see all default values
 - B) Setup without the installation wizard (cli):
   - Just copy `lib/config.original.php` to `lib/config.local.php` and customize it
+  - For page logo, title, language and color theme settings, see `lib/config.local.example.php`
 
 💡 Hint: How to
 [install & configure Jirafeau](https://www.howtoforge.com/how-to-setup-a-file-sharing-website-with-jirafeau-on-debian-10/)

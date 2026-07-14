@@ -252,7 +252,7 @@ function show_link_from_php (file_name,file_type, reference, delete_code, crypt_
     document.getElementById('upload_finished').style.display = '';
     if (document.getElementById('upload_more_button'))
         document.getElementById('upload_more_button').style.display = last_upload_was_folder ? 'none' : '';
-    document.title = "100% - <?php echo empty($cfg['title']) ? 'Jirafeau' : $cfg['title']; ?>";
+    document.title = "100% - " + <?php echo json_encode(empty($cfg['title']) ? 'Jirafeau' : $cfg['title']); ?>;
 
     <?php template_js_download_page(); ?>
 
@@ -286,7 +286,7 @@ function show_upload_progression (percentage, speed, time_left)
     document.getElementById('uploaded_percentage').innerHTML = percentage;
     document.getElementById('uploaded_speed').innerHTML = speed;
     document.getElementById('uploaded_time').innerHTML = time_left;
-    document.title = percentage + " - <?php echo empty($cfg['title']) ? 'Jirafeau' : $cfg['title']; ?>";
+    document.title = percentage + " - " + <?php echo json_encode(empty($cfg['title']) ? 'Jirafeau' : $cfg['title']); ?>;
 }
 
 function hide_upload_progression ()
@@ -294,7 +294,7 @@ function hide_upload_progression ()
     document.getElementById('uploaded_percentage').style.display = 'none';
     document.getElementById('uploaded_speed').style.display = 'none';
     document.getElementById('uploaded_time').style.display = 'none';
-    document.title = "<?php echo empty($cfg['title']) ? 'Jirafeau' : $cfg['title']; ?>";
+    document.title = <?php echo json_encode(empty($cfg['title']) ? 'Jirafeau' : $cfg['title']); ?>;
 }
 
 function upload_progress (e)
@@ -576,7 +576,7 @@ function reset_upload_form()
     document.getElementById('upload_validity').style.display = '';
 
     select_upload_mode('file');
-    document.title = "<?php echo empty($cfg['title']) ? 'Jirafeau' : $cfg['title']; ?>";
+    document.title = <?php echo json_encode(empty($cfg['title']) ? 'Jirafeau' : $cfg['title']); ?>;
 }
 
 function show_upload_options()
@@ -1757,22 +1757,22 @@ function addTextCopyListener(button_id, text_id) {
 }
 
 function set_dark_mode() {
-    let steel_sheet = "<?php echo 'media/' . $cfg['dark_style'] . '/style.css.php'; ?>";
-    let shortcut_icon = "<?php echo 'media/' . $cfg['dark_style'] . '/favicon.ico'; ?>";
+    let steel_sheet = <?php echo json_encode('media/' . $cfg['dark_style'] . '/style.css.php'); ?>;
+    let shortcut_icon = <?php echo json_encode('media/' . $cfg['dark_style'] . '/favicon.ico'); ?>;
     document.getElementById('stylesheet').href = steel_sheet;
     document.getElementById('shortcut_icon').href = shortcut_icon;
 }
 
 function set_light_mode() {
-    let steel_sheet = "<?php echo 'media/' . $cfg['style'] . '/style.css.php'; ?>";
-    let shortcut_icon = "<?php echo 'media/' . $cfg['style'] . '/favicon.ico'; ?>";
+    let steel_sheet = <?php echo json_encode('media/' . $cfg['style'] . '/style.css.php'); ?>;
+    let shortcut_icon = <?php echo json_encode('media/' . $cfg['style'] . '/favicon.ico'); ?>;
     document.getElementById('stylesheet').href = steel_sheet;
     document.getElementById('shortcut_icon').href = shortcut_icon;
 }
 
 function color_scheme_preferences() {
 
-    let dark_mode_steel_sheet = "<?php echo 'media/' . $cfg['dark_style'] . '/style.css.php'; ?>"
+    let dark_mode_steel_sheet = <?php echo json_encode('media/' . $cfg['dark_style'] . '/style.css.php'); ?>;
     if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
         set_dark_mode();
     } else {

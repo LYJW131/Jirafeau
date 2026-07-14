@@ -9,10 +9,12 @@ services:
       - ./jirafeau_data:/data
     environment:
       ADMIN_PASSWORD: p4ssw0rd
-      #LANG: en
+      TITLE: '${JIRAFEAU_TITLE:-}'
+      LOGO: '${JIRAFEAU_LOGO:-}'
+      LANG: '${JIRAFEAU_LANG:-auto}'
       #WEB_ROOT: 'my.domain.de'
-      #STYLE: 'my_jirafeau_theme'
-      #DARK_STYLE: 'my_jirafeau_theme'
+      STYLE: '${JIRAFEAU_STYLE:-courgette}'
+      DARK_STYLE: '${JIRAFEAU_DARK_STYLE:-dark-courgette}'
       AVAILABILITIES: |
         {
           "minute": true,
@@ -27,5 +29,3 @@ services:
         }
     ports:
       - 8082:80
-
-
