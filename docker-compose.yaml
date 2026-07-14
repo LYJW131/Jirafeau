@@ -1,18 +1,13 @@
 services:
   web:
-    build:
-      no_cache: true
-      #args:
-        # INI: php_debug #change the ini
-      context: . # or ../Dockerfile if we put it in the ./docker folder
-    volumes:
-      - ./jirafeau_data:/data
+    image: ${JIRAFEAU_IMAGE:-ghcr.io/lyjw131/jirafeau:latest}
+    restart: unless-stopped
     environment:
-      ADMIN_PASSWORD: p4ssw0rd
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      WEB_ROOT: ${WEB_ROOT:-http://localhost:8080/}
       TITLE: '${JIRAFEAU_TITLE:-}'
       LOGO: '${JIRAFEAU_LOGO:-}'
       LANG: '${JIRAFEAU_LANG:-auto}'
-      #WEB_ROOT: 'my.domain.de'
       STYLE: '${JIRAFEAU_STYLE:-courgette}'
       DARK_STYLE: '${JIRAFEAU_DARK_STYLE:-dark-courgette}'
       AVAILABILITIES: |
@@ -27,5 +22,17 @@ services:
           "year": false,
           "none": false
         }
+    volumes:
+      - jirafeau_data:/data
     ports:
-      - 8082:80
+      - "${JIRAFEAU_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  jirafeau_data:
+    name: ${JIRAFEAU_VOLUME:-jirafeau_data}

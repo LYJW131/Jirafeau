@@ -16,3 +16,4 @@ composer.phar
 !.dockerignore
 !.env.example
 !.htaccess.sample
+!.github/

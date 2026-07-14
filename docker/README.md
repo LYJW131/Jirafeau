@@ -2,11 +2,11 @@
 
 ## Run Jirafeau through a pre-made Docker image
 
-Jirafeau is a small PHP application so running it inside a Docker container is pretty straightforward. Container images are built for AMD64 and ARM64 systems and can be downloaded from our registry at `registry.gitlab.com`.
+Jirafeau is a small PHP application so running it inside a Docker container is pretty straightforward. Container images are built for AMD64 and ARM64 systems and are published to GitHub Container Registry.
 
 ```shell
-docker pull registry.gitlab.com/jirafeau/jirafeau:latest
-docker run -it --rm -p 8080:80 registry.gitlab.com/jirafeau/jirafeau:latest
+docker pull ghcr.io/lyjw131/jirafeau:latest
+docker run -it --rm -p 8080:80 ghcr.io/lyjw131/jirafeau:latest
 ```
 
 Then connect on [localhost:8080](http://localhost:8080/).
@@ -15,7 +15,7 @@ The admin console is located on `/admin.php`, check console output to get auto-g
 ## Build your own Jirafeau docker image
 
 ```shell
-git clone https://gitlab.com/jirafeau/Jirafeau.git
+git clone https://github.com/LYJW131/Jirafeau.git
 cd Jirafeau
 docker build -t your/jirafeau:latest .
 ```
@@ -71,7 +71,7 @@ docker compose up -d
 You may be interested in running Jirafeau on port 80:
 
 ```shell
-docker run -d -p 80:80 --sysctl net.ipv4.ip_unprivileged_port_start=80 registry.gitlab.com/jirafeau/jirafeau
+docker run -d -p 80:80 --sysctl net.ipv4.ip_unprivileged_port_start=80 ghcr.io/lyjw131/jirafeau:latest
 ```
 
 Note that Jirafeau image does not provide any SSL/TLS. You may be interested in using [docker compose](https://docs.docker.com/compose/) combined with [Let's Encrypt](https://letsencrypt.org/).
@@ -105,7 +105,7 @@ Available options:
 - `MAXIMAL_UPLOAD_SIZE`: maximal file size allowed (expressed in MB).
 - `UPLOAD_PASSWORD`: set one or more passwords to access Jirafeau (separated by comma).
 - `UPLOAD_IP`: set one or more ip allowed to upload files (separated by comma).
-- `UPLOAD_IP_NO_PASSWORD`: set one or more ip allowed to upload files without password (separated by comma).
+- `UPLOAD_IP_NOPASSWORD`: set one or more IP addresses allowed to upload files without a password (separated by commas).
 - `PROXY_IP`: set one or more proxy ip (separated by comma).
 - `STORE_UPLOADER_IP`: set to 1 or 0 to enable or disable keeping sender's IP with the _link_ file.
 - `DOWNLOAD_PASSWORD_REQUIREMENT`: set to 'optional' (default), 'required' or 'generated' to make a password for downloading optional, required or generated
@@ -117,7 +117,7 @@ Available options:
 Example:
 
 ```shell
-docker run -it -p 8080:80 --rm -e ADMIN_PASSWORD='p4ssw0rd' -e WEB_ROOT='jirafeau.mydomain.com/' -e UPLOAD_PASSWORD='foo,bar' -e PREVIEW=0  registry.gitlab.com/jirafeau/jirafeau:latest
+docker run -it -p 8080:80 --rm -e ADMIN_PASSWORD='p4ssw0rd' -e WEB_ROOT='jirafeau.mydomain.com/' -e UPLOAD_PASSWORD='foo,bar' -e PREVIEW=0 ghcr.io/lyjw131/jirafeau:latest
 ```
 
 ## Data storage
@@ -129,14 +129,14 @@ Example of using a dedicated volume to store Jirafeau data separately from the c
 
 ```shell
 docker volume create jirafeau_data
-docker run -it --rm -p 8080:80 --mount source=jirafeau_data,target=/data registry.gitlab.com/jirafeau/jirafeau:latest
+docker run -it --rm -p 8080:80 --mount source=jirafeau_data,target=/data ghcr.io/lyjw131/jirafeau:latest
 ```
 
 It is also possible to put Jirafeau data into an already existing directory outside the container:
 
 ```shell
 mkdir /tmp/jirafeau_data
-docker run -it --rm -p 8080:80 -v /tmp/jirafeau_data:/data registry.gitlab.com/jirafeau/jirafeau:latest
+docker run -it --rm -p 8080:80 -v /tmp/jirafeau_data:/data ghcr.io/lyjw131/jirafeau:latest
 ```
 
 Please note that the files and directories created in the directory outside the container will probably be owned by UID 100.

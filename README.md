@@ -61,9 +61,9 @@ Jirafeau project won't evolve to a file manager and will focus to keep a very fe
 
 ## Installation
 
-This shows how to install Jirafeau by your own, it's quite simple but you can
-also use a [docker image](https://gitlab.com/jirafeau/Jirafeau/container_registry/) or build
-it yourself. Check [docker folder](docker/README.md) for more information.
+This shows how to install Jirafeau by your own, it's quite simple. You can also
+use the Docker image published by this repository or build it yourself; see
+[Docker deployment](#docker-deployment) below.
 
 System requirements:
 - PHP >= 7.4
@@ -80,6 +80,213 @@ Installation steps:
 - B) Setup without the installation wizard (cli):
   - Just copy `lib/config.original.php` to `lib/config.local.php` and customize it
   - For page logo, title, language and color theme settings, see `lib/config.local.example.php`
+
+## Docker deployment
+
+The repository publishes a multi-platform image for `linux/amd64` and
+`linux/arm64` to GitHub Container Registry (GHCR):
+
+```text
+ghcr.io/lyjw131/jirafeau
+```
+
+The `latest` tag tracks the default branch. Release tags such as `v4.7.2`
+produce `4.7.2`, `4.7`, `4`, and `latest` image tags. For production, prefer a
+version tag instead of `latest` so upgrades are explicit.
+
+After the workflow publishes the package for the first time, the repository
+owner must set the package visibility to **Public** in the GHCR package settings
+to allow unauthenticated pulls. Private packages require `docker login ghcr.io`
+with a token that has `read:packages` permission.
+
+### Prerequisites
+
+- Docker Engine 24 or later
+- Docker Compose v2 (`docker compose`) for the Compose deployment
+- A reverse proxy with HTTPS for any Internet-facing installation
+
+The container listens on port `80`. Uploaded files and link metadata are stored
+under `/data`; this path must be mounted to persistent storage. Application
+configuration is generated from environment variables each time the container
+starts.
+
+### Run with Docker
+
+Pull and start the latest image with a named volume:
+
+```shell
+docker volume create jirafeau_data
+docker pull ghcr.io/lyjw131/jirafeau:latest
+docker run -d \
+  --name jirafeau \
+  --restart unless-stopped \
+  -p 127.0.0.1:8080:80 \
+  --mount source=jirafeau_data,target=/data \
+  -e ADMIN_PASSWORD='replace-with-a-long-random-password' \
+  -e WEB_ROOT='https://files.example.com/' \
+  ghcr.io/lyjw131/jirafeau:latest
+```
+
+Open `http://localhost:8080/` for a local installation. The administration
+interface is available at `/admin.php`. When `ADMIN_PASSWORD` is omitted, the
+container generates one and prints it to its logs:
+
+```shell
+docker logs jirafeau
+```
+
+Binding to `127.0.0.1` keeps the service accessible only to a reverse proxy on
+the same host. For direct LAN access, change the port mapping to `8080:80`.
+
+To use a host directory instead of a named volume, create it first and mount it:
+
+```shell
+mkdir -p ./jirafeau_data
+docker run -d \
+  --name jirafeau \
+  --restart unless-stopped \
+  -p 8080:80 \
+  -v "$(pwd)/jirafeau_data:/data" \
+  -e ADMIN_PASSWORD='replace-with-a-long-random-password' \
+  ghcr.io/lyjw131/jirafeau:latest
+```
+
+Files created in a bind mount are owned by UID `100` and GID `82` by default.
+Set `USER_ID` and `GROUP_ID` to match the host account that should own the data.
+
+### Run with Docker Compose
+
+The included [`docker-compose.yaml`](docker-compose.yaml) uses the GHCR image,
+a named volume, a health check, and an automatic restart policy. Create a `.env`
+file next to it before starting the service:
+
+```dotenv
+JIRAFEAU_IMAGE=ghcr.io/lyjw131/jirafeau:latest
+JIRAFEAU_PORT=8080
+ADMIN_PASSWORD=replace-with-a-long-random-password
+WEB_ROOT=https://files.example.com/
+```
+
+Do not commit `.env`; it contains the administrator password. Start the stack
+and inspect its status:
+
+```shell
+docker compose pull
+docker compose up -d
+docker compose ps
+docker compose logs -f web
+```
+
+The service is then available at `http://localhost:8080/`. Stop it without
+deleting uploaded data with:
+
+```shell
+docker compose down
+```
+
+To also delete the named volume and all uploaded files, use `docker compose down -v`.
+This is destructive and cannot be undone.
+
+To build the Compose service from the current source instead of pulling GHCR,
+replace the `image` line in `docker-compose.yaml` with:
+
+```yaml
+build:
+  context: .
+```
+
+Then run `docker compose up -d --build`.
+
+### Build the image locally
+
+The Dockerfile uses BuildKit features. Build it from the repository root:
+
+```shell
+docker buildx build --load -t jirafeau:local .
+docker run --rm -p 8080:80 -e ADMIN_PASSWORD='development-only' jirafeau:local
+```
+
+The default image uses the production PHP configuration in `docker/php.ini`.
+For troubleshooting, build with the debug configuration:
+
+```shell
+docker buildx build --load \
+  --build-arg INI=php_debug \
+  -t jirafeau:debug .
+```
+
+### Container configuration
+
+Common environment variables are listed below. Boolean values use `1` for true
+and `0` for false. Comma-separated variables accept multiple values.
+
+| Variable | Purpose | Example |
+| --- | --- | --- |
+| `ADMIN_PASSWORD` | Administrator password; randomly generated when omitted | `a-long-random-secret` |
+| `ADMIN_IP` | IP addresses allowed to access the admin interface | `192.0.2.10,192.0.2.11` |
+| `WEB_ROOT` | Public base URL used when generating links; include the trailing slash | `https://files.example.com/` |
+| `LANG` | Interface language | `en` |
+| `TITLE` | Instance title | `Company Files` |
+| `MAXIMAL_UPLOAD_SIZE` | Maximum upload size in MB; `0` means unlimited | `10240` |
+| `UPLOAD_PASSWORD` | Passwords allowed to upload files | `secret1,secret2` |
+| `PREVIEW` | Enable supported file previews | `1` |
+| `ENABLE_CRYPT` | Enable server-side file encryption | `1` |
+| `ONE_TIME_DOWNLOAD` | Allow one-time downloads | `1` |
+| `AVAILABILITY_DEFAULT` | Default retention period | `week` |
+| `USER_ID` / `GROUP_ID` | Ownership applied to persistent data | `1000` / `1000` |
+| `DEBUG` | Enable application debug output; disable in production | `0` |
+
+`AVAILABILITIES` accepts a JSON object. See `docker-compose.yaml` for a complete
+example. All supported variables and their behavior are documented in
+[`docker/README.md`](docker/README.md) and [`lib/config.original.php`](lib/config.original.php).
+
+### HTTPS and reverse proxy
+
+The image serves HTTP only. Terminate TLS in a reverse proxy such as Caddy,
+Traefik, or nginx, forward requests to container port `80`, and set `WEB_ROOT`
+to the public HTTPS URL. The proxy must permit large request bodies and long
+request times. Jirafeau normally uploads large files in chunks, but restrictive
+proxy limits can still interrupt uploads.
+
+Do not publish the container directly to the Internet without HTTPS. Also limit
+access to `/admin.php` with `ADMIN_IP` or at the reverse proxy where practical.
+
+### Upgrade and backup
+
+The only persistent application data is the `/data` volume. Back it up before
+upgrading. For the included Compose stack:
+
+```shell
+docker run --rm \
+  -v jirafeau_data:/data:ro \
+  -v "$(pwd):/backup" \
+  alpine tar czf /backup/jirafeau-data.tar.gz -C /data .
+```
+
+Upgrade by changing `JIRAFEAU_IMAGE` in `.env` to the desired version, then run:
+
+```shell
+docker compose pull
+docker compose up -d
+docker image prune -f
+```
+
+For a single `docker run` container, pull the new tag, remove the old container,
+and recreate it with the same volume and environment variables. Removing a
+container does not remove its named volume.
+
+### Docker troubleshooting
+
+- Check startup and configuration errors with `docker compose logs web` or
+  `docker logs jirafeau`.
+- Verify the container and health status with `docker compose ps`.
+- If `/data` is not writable, correct the bind-mount ownership or set `USER_ID`
+  and `GROUP_ID` to suitable numeric IDs.
+- If generated links use the wrong host or scheme, set `WEB_ROOT` to the full
+  public URL, including `https://` and a trailing slash.
+- If GHCR returns `denied`, ensure the package is public or authenticate with
+  `docker login ghcr.io` using a GitHub token with `read:packages`.
+- Never delete the volume while diagnosing a container startup problem.
 
 💡 Hint: How to
 [install & configure Jirafeau](https://www.howtoforge.com/how-to-setup-a-file-sharing-website-with-jirafeau-on-debian-10/)
