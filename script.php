@@ -321,7 +321,13 @@ if (isset($_FILES['file']) && is_writable(VAR_FILES)
         echo 'Error 28: ' . $res['error']['why'];
         exit;
     }
+    /* Return the authoritative file name/type so the browser can replace the
+       provisional name derived from the URL at init time. */
     echo 'OK';
+    echo NL;
+    echo rawurlencode(isset($res['file_name']) ? $res['file_name'] : '');
+    echo NL;
+    echo rawurlencode(isset($res['mime_type']) ? $res['mime_type'] : '');
 } elseif (isset($_GET['h'])) {
     $link_name = $_GET['h'];
     $key = '';

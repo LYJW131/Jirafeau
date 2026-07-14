@@ -20,6 +20,21 @@
  */
 
 /**
+ * Translate a string id, falling back to a default when the active locale
+ * has no entry for it (t() returns 'FIX ME' for a pinned language that is
+ * missing the key).
+ * @return string translated text or the provided fallback
+ */
+function jirafeau_t_or_default($string_id, $fallback)
+{
+    $translated = t($string_id);
+    if ($translated === false || $translated === '' || $translated === 'FIX ME') {
+        return $fallback;
+    }
+    return $translated;
+}
+
+/**
  * Transform a string in a path by separating each letters by a '/'.
  * @return path finishing with a '/'
  */
@@ -633,20 +648,28 @@ function jirafeau_zip_async_data_path($ref, $file_index)
     return VAR_ASYNC . s2p("$ref") . "$ref" . '_' . intval($file_index) . '_data';
 }
 
-function jirafeau_zip_async_write_ref($ref, $a, $next_code)
+function jirafeau_zip_async_write_ref($ref, $a, $next_code, $consumed_code = '')
 {
-    $handle = fopen(jirafeau_zip_async_ref_path($ref), 'w');
-    if ($handle === false) {
+    $path = jirafeau_zip_async_ref_path($ref);
+    $content =
+        $a['file_name'] . NL . $a['mime_type'] . NL . $a['key'] . NL .
+        $a['time'] . NL . $a['onetime'] . NL . $a['ip'] . NL .
+        time() . NL . $next_code . NL . json_encode($a['entries']) . NL .
+        json_encode($a['sizes']) . NL . json_encode($a['directories']) . NL .
+        $consumed_code . NL;
+    /* Write atomically so a failure never leaves a truncated ref file that
+       would make the whole in-progress transfer unreadable. */
+    $tmp = tempnam(dirname($path), 'zipref_');
+    if ($tmp === false || file_put_contents($tmp, $content) === false) {
+        if ($tmp !== false && file_exists($tmp)) {
+            unlink($tmp);
+        }
         return false;
     }
-    fwrite(
-        $handle,
-        $a['file_name'] . NL . $a['mime_type'] . NL . $a['key'] . NL .
-            $a['time'] . NL . $a['onetime'] . NL . $a['ip'] . NL .
-            time() . NL . $next_code . NL . json_encode($a['entries']) . NL .
-            json_encode($a['sizes']) . NL . json_encode($a['directories']) . NL
-    );
-    fclose($handle);
+    if (!rename($tmp, $path)) {
+        unlink($tmp);
+        return false;
+    }
     return true;
 }
 
@@ -684,6 +707,9 @@ function jirafeau_get_zip_async_ref($ref)
     if (!is_array($out['directories'])) {
         return array();
     }
+    /* Code that produced the current next_code, used to recognise idempotent
+       retries after a lost response (see jirafeau_zip_async_push). */
+    $out['consumed_code'] = count($c) >= 12 ? trim($c[11]) : '';
     return $out;
 }
 
@@ -781,6 +807,13 @@ function jirafeau_zip_async_push($ref, $file_index, $data, $code, $max_file_size
         return "Error: cannot find transfer";
     }
     if ($a['next_code'] != "$code") {
+        /* Idempotent retry: the previous chunk was committed and its code
+           rotated, but the client never received the response and is retrying
+           with the just-consumed code. Acknowledge it without appending again
+           instead of failing the whole transfer. */
+        if (!empty($a['consumed_code']) && $a['consumed_code'] === "$code") {
+            return $a['next_code'];
+        }
         return "Error: bad transfer code";
     }
     $file_index = intval($file_index);
@@ -827,28 +860,36 @@ function jirafeau_zip_async_push($ref, $file_index, $data, $code, $max_file_size
         if ($w !== false) {
             fclose($w);
         }
-        jirafeau_async_delete($ref);
-        return "Error: cannot write file";
+        /* Transient I/O error: keep the transfer intact and ask the client to
+           retry this chunk (the code was not rotated, so the retry re-applies
+           cleanly) rather than destroying every already-uploaded file. */
+        return "Error 24";
     }
     while (!feof($r)) {
         if (fwrite($w, fread($r, 1024)) === false) {
+            /* Roll back this chunk's partial append so a retry is idempotent. */
+            @ftruncate($w, $current_file_size);
             fclose($r);
             fclose($w);
-            jirafeau_async_delete($ref);
-            return "Error: cannot write file";
+            return "Error 24";
         }
     }
     fclose($r);
     fclose($w);
     unlink($r_path);
 
-    $code = jirafeau_gen_random(4);
-    if (!jirafeau_zip_async_write_ref($ref, $a, $code)) {
-        jirafeau_async_delete($ref);
-        return "Error: cannot update transfer";
+    $next_code = jirafeau_gen_random(4);
+    if (!jirafeau_zip_async_write_ref($ref, $a, $next_code, $code)) {
+        /* Undo the append so the (still-valid) previous code can retry. */
+        $rollback = fopen($w_path, 'r+');
+        if ($rollback !== false) {
+            @ftruncate($rollback, $current_file_size);
+            fclose($rollback);
+        }
+        return "Error 24";
     }
 
-    return $code;
+    return $next_code;
 }
 
 function jirafeau_zip_async_end($ref, $code, $crypt, $link_name_length, $file_hash_method, $max_file_size = 0)
@@ -1051,20 +1092,28 @@ function jirafeau_url_resolve($base_url, $location)
     return $authority . jirafeau_url_path_normalize($path) . $query;
 }
 
-function jirafeau_remote_url_validation_error($url)
+/**
+ * Validate a remote URL and resolve it to a set of vetted IP addresses.
+ * Resolution happens exactly once here so the caller can pin the connection
+ * to a validated address, closing the DNS-rebinding (TOCTOU) window between
+ * validation and the actual fetch.
+ * @return array('error' => string) on failure, otherwise
+ *   array('error' => '', 'scheme' => ..., 'host' => ..., 'port' => int|null, 'ips' => array())
+ */
+function jirafeau_remote_url_resolve($url)
 {
     $parts = parse_url($url);
     if ($parts === false || empty($parts['scheme']) || empty($parts['host'])) {
-        return 'Remote URL is invalid.';
+        return array('error' => 'Remote URL is invalid.');
     }
 
     $scheme = strtolower($parts['scheme']);
     if ($scheme !== 'http' && $scheme !== 'https') {
-        return 'Only http and https URLs are allowed.';
+        return array('error' => 'Only http and https URLs are allowed.');
     }
 
     if (!empty($parts['user']) || !empty($parts['pass'])) {
-        return 'URLs with embedded credentials are not allowed.';
+        return array('error' => 'URLs with embedded credentials are not allowed.');
     }
 
     $host = trim($parts['host'], '[]');
@@ -1093,16 +1142,51 @@ function jirafeau_remote_url_validation_error($url)
     }
 
     if (empty($ips)) {
-        return 'Remote host cannot be resolved.';
+        return array('error' => 'Remote host cannot be resolved.');
     }
 
     foreach ($ips as $ip) {
         if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-            return 'Remote URL resolves to a private or reserved address.';
+            return array('error' => 'Remote URL resolves to a private or reserved address.');
         }
     }
 
-    return '';
+    return array(
+        'error' => '',
+        'scheme' => $scheme,
+        'host' => $host,
+        'port' => isset($parts['port']) ? intval($parts['port']) : null,
+        'ips' => array_values(array_unique($ips))
+    );
+}
+
+function jirafeau_remote_url_validation_error($url)
+{
+    $resolved = jirafeau_remote_url_resolve($url);
+    return $resolved['error'];
+}
+
+/**
+ * Rewrite a URL so its host component is replaced by a specific (already
+ * validated) IP address, so the socket connects exactly to that address
+ * instead of re-resolving the hostname.
+ */
+function jirafeau_remote_url_with_ip($url, $ip)
+{
+    $parts = parse_url($url);
+    if ($parts === false || empty($parts['scheme']) || empty($parts['host'])) {
+        return false;
+    }
+    $host_literal = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $ip . ']' : $ip;
+    $result = strtolower($parts['scheme']) . '://' . $host_literal;
+    if (isset($parts['port'])) {
+        $result .= ':' . intval($parts['port']);
+    }
+    $result .= isset($parts['path']) ? $parts['path'] : '';
+    if (isset($parts['query'])) {
+        $result .= '?' . $parts['query'];
+    }
+    return $result;
 }
 
 function jirafeau_remote_filename_from_headers($headers, $url)
@@ -1152,17 +1236,30 @@ function jirafeau_remote_mime_from_headers($headers, $file_path)
     return empty($type) ? 'application/octet-stream' : $type;
 }
 
-function jirafeau_download_remote_url($url, $max_file_size)
+function jirafeau_download_remote_url($url, $max_file_size, $progress_link = null)
 {
     $url = trim($url);
     $max_bytes = $max_file_size > 0 ? $max_file_size * 1024 * 1024 : 0;
     $redirects_left = 5;
     $current_url = $url;
+    $last_progress_touch = time();
 
     while ($redirects_left >= 0) {
-        $validation_error = jirafeau_remote_url_validation_error($current_url);
-        if (!empty($validation_error)) {
-            return array('error' => array('has_error' => true, 'why' => $validation_error));
+        $resolved = jirafeau_remote_url_resolve($current_url);
+        if (!empty($resolved['error'])) {
+            return array('error' => array('has_error' => true, 'why' => $resolved['error']));
+        }
+
+        /* Pin the connection to a validated IP so the http/https wrapper does
+           not re-resolve the hostname (DNS-rebinding protection). The original
+           host is preserved for the Host header and TLS validation/SNI. */
+        $pinned_url = jirafeau_remote_url_with_ip($current_url, $resolved['ips'][0]);
+        if ($pinned_url === false) {
+            return array('error' => array('has_error' => true, 'why' => 'Remote URL is invalid.'));
+        }
+        $host_header = $resolved['host'];
+        if ($resolved['port'] !== null) {
+            $host_header .= ':' . $resolved['port'];
         }
 
         $context = stream_context_create(array(
@@ -1171,12 +1268,18 @@ function jirafeau_download_remote_url($url, $max_file_size)
                 'follow_location' => 0,
                 'ignore_errors' => true,
                 'timeout' => 30,
-                'header' => "Accept: */*\r\nUser-Agent: Jirafeau remote URL importer\r\n"
+                'header' => "Accept: */*\r\nUser-Agent: Jirafeau remote URL importer\r\nHost: " . $host_header . "\r\n"
+            ),
+            'ssl' => array(
+                'peer_name' => $resolved['host'],
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+                'SNI_enabled' => true
             )
         ));
 
         $http_response_header = array();
-        $input = @fopen($current_url, 'rb', false, $context);
+        $input = @fopen($pinned_url, 'rb', false, $context);
         if ($input === false) {
             return array('error' => array('has_error' => true, 'why' => 'Remote URL cannot be opened.'));
         }
@@ -1240,6 +1343,12 @@ function jirafeau_download_remote_url($url, $max_file_size)
                     return array('error' => array('has_error' => true, 'why' => 'Remote URL download timed out.'));
                 }
                 continue;
+            }
+            /* Keep a long-running import's state fresh so the async cleanup
+               cron does not reap it mid-download. */
+            if ($progress_link !== null && time() - $last_progress_touch >= 30) {
+                jirafeau_touch_remote_import($progress_link);
+                $last_progress_touch = time();
             }
             $size += strlen($chunk);
             if ($max_bytes > 0 && $size > $max_bytes) {
@@ -1361,6 +1470,24 @@ function jirafeau_cleanup_remote_import($link)
     }
 }
 
+/**
+ * Refresh the last_edited timestamp of a still-running remote import so the
+ * async cleanup does not delete an in-progress (but slow) download.
+ */
+function jirafeau_touch_remote_import($link)
+{
+    $handle = jirafeau_remote_import_lock($link);
+    if ($handle === false) {
+        return;
+    }
+    $state = jirafeau_get_remote_import($link);
+    if (!empty($state) && isset($state['status']) && $state['status'] === 'running') {
+        $state['last_edited'] = time();
+        jirafeau_write_remote_import($state);
+    }
+    jirafeau_remote_import_unlock($handle);
+}
+
 function jirafeau_delete_remote_import($link)
 {
     $handle = jirafeau_remote_import_lock($link);
@@ -1454,7 +1581,7 @@ function jirafeau_run_remote_import($link, $job_code, $file_hash_method, $max_fi
 
     @set_time_limit(0);
     ignore_user_abort(true);
-    $remote_file = jirafeau_download_remote_url($state['url'], $max_file_size);
+    $remote_file = jirafeau_download_remote_url($state['url'], $max_file_size, $link);
 
     $lock = jirafeau_remote_import_lock($link);
     if ($lock === false) {
@@ -1505,6 +1632,10 @@ function jirafeau_run_remote_import($link, $job_code, $file_hash_method, $max_fi
         $current_state['last_edited'] = time();
         jirafeau_write_remote_import($current_state);
     } else {
+        /* Expose the authoritative name/type resolved from the download so the
+           caller can correct the provisional (URL-derived) name shown at init. */
+        $res['file_name'] = $remote_file['name'];
+        $res['mime_type'] = $remote_file['type'];
         $state_path = jirafeau_remote_import_path($link);
         if (file_exists($state_path)) {
             unlink($state_path);
@@ -2992,7 +3123,7 @@ function jirafeau_create_upload_finished_box($preview = true, $download_pass = n
     </div>
 
     <p>
-        <input type="button" id="upload_more_button" value="<?php echo t('UPLOAD_ANOTHER'); ?>" onclick="reset_upload_form()" />
+        <input type="button" id="upload_more_button" value="<?php echo jirafeau_t_or_default('UPLOAD_ANOTHER', 'Upload another'); ?>" onclick="reset_upload_form()" />
     </p>
 </div>
 <?php

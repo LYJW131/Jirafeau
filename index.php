@@ -31,17 +31,10 @@ if ($cfg['download_password_requirement'] === 'generated') {
     $download_pass = jirafeau_gen_download_pass($cfg['download_password_gen_len'], $cfg['download_password_gen_chars']);
 }
 
-function jirafeau_t_or_default($string_id, $fallback)
-{
-    $translated = t($string_id);
-    if ($translated === false || $translated === '' || $translated === 'FIX ME') {
-        return $fallback;
-    }
-    return $translated;
-}
-
 $upload_local_label = jirafeau_t_or_default('UPLOAD_LOCAL_FILE', 'Upload local file');
 $upload_remote_label = jirafeau_t_or_default('DOWNLOAD_REMOTE_URL', 'Download remote link');
+$upload_folder_label = jirafeau_t_or_default('UPLOAD_FOLDER', 'Upload folder');
+$clear_selection_label = jirafeau_t_or_default('CLEAR_SELECTED_FILES', 'Clear selected files');
 
 check_errors($cfg);
 if (has_error()) {
@@ -176,8 +169,8 @@ elseif (true === jirafeau_challenge_upload_ip($cfg, get_ip_address($cfg))) {
             <span><?php echo jirafeau_escape($upload_local_label); ?></span>
         </button>
         <button type="button" class="upload-picker-icon upload-picker-folder"
-            title="<?php echo t('UPLOAD_FOLDER'); ?>"
-            aria-label="<?php echo t('UPLOAD_FOLDER'); ?>"
+            title="<?php echo jirafeau_escape($upload_folder_label); ?>"
+            aria-label="<?php echo jirafeau_escape($upload_folder_label); ?>"
             onclick="select_upload_folder(<?php echo $cfg['maximal_upload_size'] ?>, '<?php
                 if ($cfg['maximal_upload_size'] >= 1024) {
                     echo t('2_BIG') . ', ' . t('FILE_LIM') . " " . number_format($cfg['maximal_upload_size'] / 1024, 2) . " GB.";
@@ -190,7 +183,7 @@ elseif (true === jirafeau_challenge_upload_ip($cfg, get_ip_address($cfg))) {
                 <path d="M8 22v-8h32l10 12" />
                 <path d="M46 60h28M60 46v28" />
             </svg>
-            <span><?php echo t('UPLOAD_FOLDER'); ?></span>
+            <span><?php echo jirafeau_escape($upload_folder_label); ?></span>
         </button>
     </div>
 
@@ -217,7 +210,7 @@ elseif (true === jirafeau_challenge_upload_ip($cfg, get_ip_address($cfg))) {
     <div id="file_selection_summary" class="file-selection-summary"></div>
     <ul id="file_selection_list" class="file-selection-list"></ul>
     <p>
-        <input type="button" id="clear_file_selection" value="<?php echo t('CLEAR_SELECTED_FILES'); ?>" onclick="clear_selected_files()" />
+        <input type="button" id="clear_file_selection" value="<?php echo jirafeau_escape($clear_selection_label); ?>" onclick="clear_selected_files()" />
     </p>
     </div>
 

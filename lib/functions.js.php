@@ -625,9 +625,13 @@ function add_files_to_selection(files, max_size, error_str, source, replace_sele
 
     if (max_size > 0 && selected_size > max_size * 1024 * 1024)
     {
+        /* The committed selection is left unchanged (the oversized file is
+           rejected), so its options/send visibility is already correct. Do
+           NOT call update_upload_options_visibility() here: when a prior valid
+           selection exists it would immediately hide the size error we just
+           showed, silently dropping the rejected file. */
         pop_failure(error_str);
         refresh_selected_files_ui();
-        update_upload_options_visibility();
         return false;
     }
     else
@@ -1112,6 +1116,19 @@ function zip_async_push (code)
                     zip_async_push (zip_async_last_code);
                     return;
                 }
+                if (response_text === "Error 24")
+                {
+                    // Transient server-side I/O error: the transfer is intact,
+                    // retry the same chunk with the same (un-rotated) code.
+                    if (zip_async_retry_count >= zip_async_max_retries)
+                    {
+                        pop_failure ("<?php echo t("ERR_OCC"); ?>");
+                        return;
+                    }
+                    zip_async_retry_count++;
+                    zip_async_push (zip_async_last_code);
+                    return;
+                }
                 var res = parse_upload_response (response_text);
                 if (res === null)
                     return;
@@ -1213,6 +1230,11 @@ function remote_url_import (url, time, password, one_time)
             var file_name = res.length > 3 ? decodeURIComponent(res[3]) : 'remote-file';
             var file_type = res.length > 4 ? decodeURIComponent(res[4]) : '';
             show_link_from_php (file_name, file_type, res[0], res[1], res[2], expiryDate);
+            /* Remember what is needed to correct the provisional name once the
+               server-side download resolves the authoritative file name. */
+            remote_import_reference = res[0];
+            remote_import_crypt_key = res[2];
+            remote_import_date = expiryDate;
             document.getElementById('upload_finished_status').textContent = translate('REMOTE_IMPORT_PENDING');
             remote_url_import_run(res[0], res[5]);
         }
@@ -1234,14 +1256,46 @@ function remote_url_import (url, time, password, one_time)
     req.send (form);
 }
 
+var remote_import_reference = '';
+var remote_import_crypt_key = '';
+var remote_import_date = '';
+
+/* Rebuild the "email link" mailto with the authoritative file name once the
+   remote download resolves it (the name shown at init is only a guess from the
+   URL and can differ from the server's Content-Disposition name). */
+function remote_import_update_email_link (filename)
+{
+    var email_link = document.getElementById('upload_link_email');
+    if (!email_link || isEmpty(remote_import_date))
+        return;
+
+    var download_link_href = use_shortlinks ? '' : 'f.php?h=';
+    download_link_href += remote_import_reference;
+    if (remote_import_crypt_key.length > 0)
+    {
+        download_link_href += use_shortlinks ? '?k=' : '&k=';
+        download_link_href += remote_import_crypt_key;
+    }
+
+    var b = encodeURIComponent(translate('DL') + " \"" + filename + "\":") + "%0D" + "%0A";
+    b += encodeURIComponent(web_root + download_link_href) + "%0D" + "%0A";
+    b += "%0D" + "%0A" + encodeURIComponent(translate('VALID_UNTIL') + ": " + remote_import_date.format('YYYY-MM-DD hh:mm (GMT O)')) + "%0D" + "%0A";
+    email_link.href = "mailto:?body=" + b + "&subject=" + encodeURIComponent(filename);
+}
+
 function remote_url_import_run(reference, code)
 {
     var req = new XMLHttpRequest ();
     req.onload = function ()
     {
         var status = document.getElementById('upload_finished_status');
-        if (req.status === 200 && req.responseText.trim() === 'OK')
+        var lines = req.responseText.split("\n");
+        if (req.status === 200 && lines[0].trim() === 'OK')
+        {
+            if (lines.length > 1 && lines[1].length > 0)
+                remote_import_update_email_link(decodeURIComponent(lines[1]));
             status.textContent = translate('REMOTE_IMPORT_READY');
+        }
         else
             status.textContent = translate('REMOTE_IMPORT_FAILED') + ': ' + req.responseText;
     }
